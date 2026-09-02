@@ -19,10 +19,10 @@
 //                brushed metal and glass have something to reflect.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { toRender } from '../scene.js?v=103';
-import { GLOW_TEX } from '../ship3d.js?v=103';
-import { LIGHTING, WELL, CUPOLA, hullToInterior } from './hull_frame.js?v=103';
-import { plain } from './trim.js?v=103';
+import { toRender } from '../scene.js?v=104';
+import { GLOW_TEX } from '../ship3d.js?v=104';
+import { LIGHTING, WELL, CUPOLA, hullToInterior } from './hull_frame.js?v=104';
+import { plain } from './trim.js?v=104';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -46,9 +46,11 @@ export class InteriorLighting {
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environmentIntensity = LIGHTING.environmentIntensity;
     pmrem.dispose();
-    // the cupola glass reflects the same map at its own, much lower intensity
-    const panes = scene.getObjectByName('cupolaPanes');
-    if (panes) { panes.material.envMap = scene.environment; panes.material.envMapIntensity = LIGHTING.glassEnv; panes.material.needsUpdate = true; }
+    // every window pane (trim.js glass()) reflects the same map at its own, much lower intensity
+    scene.traverse((o) => {
+      const m = o.material;
+      if (m && m.userData && m.userData.glass) { m.envMap = scene.environment; m.envMapIntensity = LIGHTING.glassEnv; m.needsUpdate = true; }
+    });
 
     // the sun over the well
     const S = LIGHTING.sun;

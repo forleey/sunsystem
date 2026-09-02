@@ -156,12 +156,76 @@ export const WELL = {
   topY: CUPOLA.ringY,          // 8.1, the cupola ring
   radius: 0.9,                 // 1.8 m diameter opening
 };
+// Exterior canopy over the cockpit (hull_glass.js): the deployed skin at the
+// mullion columns (tools/hullprobe.mjs on player.glb, 02.09.2026), the panes
+// lie `lift` above it, a warm emissive surface `glow` under them. The cockpit
+// ceiling (2.2) sits 0.8 to 2.6 m under this skin: the interior window is a
+// hole in the room, the hull is culled from inside, and the two frame sets
+// share COCKPIT.mullions so they line up when looked along.
 export const CANOPY = {
-  z: [ROOMS.cockpit.z[0], ROOMS.cockpit.z[1]],
-  x: [ROOMS.cockpit.x[0], ROOMS.cockpit.x[1]],
-  sillY: 2.2,
-  panes: 5,
+  z: [10, 12, 14, 16, 18],
+  x: [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5],
+  skinY: [
+    [4.61, 4.86, 4.86, 4.86, 4.86, 4.61],
+    [4.45, 4.68, 4.70, 4.70, 4.68, 4.45],
+    [3.89, 4.11, 4.15, 4.15, 4.11, 3.89],
+    [3.28, 3.53, 3.59, 3.59, 3.53, 3.28],
+    [2.57, 2.95, 3.03, 3.03, 2.95, 2.57],
+  ],
+  lift: 0.05,
+  glow: 0.04,
 };
+// the three starboard slits along the tunnel: apertures in the tunnel's
+// starboard wall and emissive patches on the flank skin (half width 5 over
+// this Z range, ENVELOPE 'Fore body'); the hull between is culled from inside
+export const TUNNEL_SLITS = {
+  x: ROOMS.tunnel.x[1], z: [-6, 0, 6], y: [-0.05, 0.25], length: 1.2, frame: 0.05,
+  exterior: { x: 5.12, thickness: 0.04 },
+};
+
+// ---------- cockpit fit-out (spec 7.2, M3), hull frame ----------
+// The fore wall is glass above sillY, the ceiling is glass forward of rakeZ.
+// The console is a shelf block (gauges stand on it) and a slope that runs up
+// to the sill; the toggle rows sit on the slope. Hull yaw 0 faces the nose.
+export const COCKPIT = {
+  sillY: ROOMS.cockpit.floorY + 1.05,
+  rakeZ: 16.0,
+  mullions: [-1.5, -0.5, 0.5, 1.5],
+  frameWidth: 0.07,
+  console: { x: [-2.3, 2.3], z0: 17.0, shelfZ1: 17.45, backY: ROOMS.cockpit.floorY + 0.72, thickness: 0.08 },
+  switches: { rows: [17.6, 17.75], x: [-1.6, 1.6], count: 11, base: 0.05, lever: 0.07 },
+  gauges: [
+    { name: 'vintage_spacecraft_instrument', x: -1.0, z: 17.22, yaw: Math.PI, size: 0.4 },
+    { name: 'vintage_spacecraft_instrument', x: 1.0, z: 17.22, yaw: Math.PI, size: 0.4 },
+    { name: 'retro_multimeter', x: 0, z: 17.2, yaw: Math.PI, size: 0.28 },
+  ],
+  powerBox: { name: 'power_box_01', x: -2.28, z: 12.6, y: ROOMS.cockpit.floorY + 0.5, yaw: Math.PI / 2, size: 0.7 },
+  overhead: { x: [-1.1, 1.1], z: [13.3, 15.5], y: ROOMS.cockpit.ceilY - 0.3, thickness: 0.1, lamps: [3, 9] },
+};
+
+// ---------- hold furniture and hologram (spec 7.2), hull frame ----------
+// The bench is a ring sector around the table, open toward the room; the arc
+// angle runs in the hull XZ plane from +X toward +Z. Props stand with their
+// bounding-box bottom centre at (x, y, z), longest edge = size.
+export const HOLD = {
+  table: { x: -3.0, z: -22.6, radius: 0.7, topY: ROOMS.hold.floorY + 0.74, thickness: 0.05, pedestalRadius: 0.18 },
+  bench: {
+    radius: 1.95, width: 0.55, seatY: ROOMS.hold.floorY + 0.44, thickness: 0.1, backHeight: 0.45, backThickness: 0.08,
+    arc: [Math.PI * 0.55, Math.PI * 1.85], segments: 7,
+  },
+  hologram: {
+    y: ROOMS.hold.floorY + 0.74 + 0.14, radius: 0.62, exponent: 0.42,
+    sunSize: 0.10, planetSize: 0.05, shipSize: 0.06, ringSegments: 96, ringOpacity: 0.22, color: 0x66d4ff,
+  },
+  props: [
+    { name: 'modular_industrial_pipes_01', x: 3.0, z: -25.5, y: ROOMS.hold.floorY + 1.5, yaw: 0, size: 3.6 },
+    { name: 'power_box_01', x: 4.7, z: -25.6, y: ROOMS.hold.floorY + 0.45, yaw: 0, size: 0.9 },
+    { name: 'old_military_crate', x: -4.8, z: -15.2, y: ROOMS.hold.floorY, yaw: 0.3, size: 1.1, solid: true },
+    { name: 'plastic_crate_02', x: 4.6, z: -15.0, y: ROOMS.hold.floorY, yaw: -0.2, size: 0.8, solid: true },
+    { name: 'plastic_crate_02', x: 5.1, z: -16.0, y: ROOMS.hold.floorY, yaw: 0.4, size: 0.8, solid: true },
+  ],
+};
+
 
 // ---------- self-test thresholds (spec section 11, selftest.js) ----------
 // Luminances are display-encoded (the composite after the OutputPass), 0..1.
@@ -227,9 +291,20 @@ export const SEATS = {
     yawFree: false, yaw: [-1.2, 1.2], pitch: [-0.9, 0.9], standAt: { x: -0.9, z: 14.4 },
   },
   copilot: { name: 'copilot', x: 0.9, z: 15.4, floorY: ROOMS.cockpit.floorY, width: 0.55, depth: 0.55, facing: 0, decorative: true },
+  aftPort: { name: 'aftPort', x: -0.9, z: 12.4, floorY: ROOMS.cockpit.floorY, width: 0.55, depth: 0.55, facing: 0, decorative: true },
+  aftStbd: { name: 'aftStbd', x: 0.9, z: 12.4, floorY: ROOMS.cockpit.floorY, width: 0.55, depth: 0.55, facing: 0, decorative: true },
 };
 // the drive core: a solid cylinder in the middle of engineering (visual + shell)
 export const CORE = { x: 0, z: -34.5, radius: 1.5, floorY: ROOMS.engineering.floorY, topY: ROOMS.engineering.ceilY };
+// ---------- engineering core dressing (spec 7.2), hull frame ----------
+export const ENGINEERING = {
+  ring: { y: ROOMS.engineering.floorY + 1.7, tube: 0.06, radius: CORE.radius + 0.08, pulseSeconds: 3.2, color: 0x9fdcff },
+  gantry: { y: ROOMS.engineering.floorY + 2.3, inner: CORE.radius + 0.05, outer: CORE.radius + 1.1, thickness: 0.06, posts: 6, postRadius: 0.04, railHeight: 1.0 },
+  sparkPanel: { x: -4.75, z: -35.5, y: ROOMS.engineering.floorY + 1.2, width: 0.7, height: 0.9, every: [20, 40], count: 14, seconds: 0.7, speed: 2.4 },
+  props: [
+    { name: 'portable_generator', x: 3.6, z: -37.6, y: ROOMS.engineering.floorY, yaw: -Math.PI / 2, size: 1.3, solid: true },
+  ],
+};
 // where boarding puts the player: the hold, facing the ladder and the well
 export const SPAWN = { x: 0, z: -23, floorY: ROOMS.hold.floorY, yaw: 0 };
 
@@ -290,7 +365,7 @@ export function hullOutline() {
 // pass renders the interior scene alone into a texture and would put a black
 // sky behind the glass (the space image lives in the composer, not the scene).
 export const CUPOLA_INTERIOR = {
-  paneRoughness: 0.05,
+  paneRoughness: 0.12,         // 0.05 mirrored the cockpit strip light as a hard grey rectangle in the pane
   scratchStrength: 0.06,       // normal map strength of the generated scratch map
   frameWidth: CUPOLA_GLASS.frameWidth,
   topRadius: CUPOLA_GLASS.topRadius,
@@ -365,6 +440,7 @@ export const POSES = {
   engineering: standing(0, -30.6, 'engineering', { x: 0, y: 1.0, z: -35 }),
   airlock: standing(-9.5, -9.4, 'airlock', { x: -11, y: 0, z: -8.5 }),
   swatch: standing(-3.2, -20.5, 'hold', { x: SWATCH.x, y: SWATCH.y + 0.5, z: -20.5 }),
+  holdTable: standing(1.4, -20.2, 'hold', { x: HOLD.table.x, y: HOLD.table.topY + 0.1, z: HOLD.table.z }),
 };
 export function railPointHull(t) {
   const k = Math.max(0, Math.min(1, t)), r = POSES.rail;

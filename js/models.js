@@ -227,6 +227,12 @@ function normalize(src, { lengthKm, yaw = 0, pitch = 0, roll = 0, lift = 0, blin
   return wrap;
 }
 
+// Raw template scene of an interior prop (models/interior/<name>.glb on R2),
+// cached and shared: callers clone it and clone the materials they touch.
+export function fetchInteriorModel(name) {
+  return fetchModel(`${ASSET_BASE}/models/interior/${name}.glb`);
+}
+
 // Promise variant for callers that manage the swap themselves (player ship).
 export function loadModel(file, opts) {
   return fetchModel(`${ASSET_BASE}/models/${file}`).then(tpl => normalize(tpl, opts));

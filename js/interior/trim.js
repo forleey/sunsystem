@@ -8,8 +8,8 @@
 // then the material is its tint alone, which is why the tints are chosen to
 // look right on their own.
 import * as THREE from 'three';
-import { ASSET_BASE, SOFT_TERMINATOR } from '../models.js?v=103';
-import { SWATCH, hullToInterior } from './hull_frame.js?v=103';
+import { ASSET_BASE, SOFT_TERMINATOR } from '../models.js?v=104';
+import { SWATCH, CUPOLA_INTERIOR, hullToInterior } from './hull_frame.js?v=104';
 
 // surface sets: R2 folder name and the maps the pipeline produced
 // (tools/interior_assets.sh writes textures/interior/<set>/<set>_<map>.webp)
@@ -138,6 +138,48 @@ export function surface(key, { tint = 0xffffff, roughness = 1.0, metalness = 0.5
 export function plain(opts = {}) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0.3, ...opts });
   m.defines = { ...(m.defines || {}), [SOFT_TERMINATOR]: '' };
+  return m;
+}
+
+// Additive glass for every window over the space image (cupola, cockpit
+// canopy, tunnel slits): black diffuse, so the pane ADDS its reflections and
+// highlights and never tints the sky (a normal-blended pane at 10 % opacity
+// laid a 0.22 grey over space, at 2 % still 0.06, measured 02.09.2026). The
+// environment it reflects is set by lighting.js at LIGHTING.glassEnv, found
+// through userData.glass. One generated scratch-and-dust normal map breaks
+// the highlights up.
+let scratch = null;
+function scratchNormalMap() {
+  const N = 512, c = document.createElement('canvas'); c.width = c.height = N;
+  const x = c.getContext('2d');
+  x.fillStyle = 'rgb(128,128,255)'; x.fillRect(0, 0, N, N);
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  x.lineWidth = 1;
+  for (let i = 0; i < 260; i++) {
+    const a = rnd() * Math.PI, L = 20 + rnd() * 160, px = rnd() * N, py = rnd() * N;
+    const nx = Math.round(128 + Math.cos(a + Math.PI / 2) * 40), ny = Math.round(128 + Math.sin(a + Math.PI / 2) * 40);
+    x.strokeStyle = `rgba(${nx},${ny},255,${0.35 + rnd() * 0.4})`;
+    x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * L, py + Math.sin(a) * L); x.stroke();
+  }
+  for (let i = 0; i < 900; i++) {
+    x.fillStyle = `rgba(${Math.round(100 + rnd() * 56)},${Math.round(100 + rnd() * 56)},255,0.5)`;
+    x.fillRect(rnd() * N, rnd() * N, 1, 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+export function glass() {
+  const k = CUPOLA_INTERIOR.scratchStrength;
+  const m = new THREE.MeshPhysicalMaterial({
+    color: 0x000000, roughness: CUPOLA_INTERIOR.paneRoughness, metalness: 0, transparent: true, opacity: 1,
+    blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false,
+    normalMap: scratch || (scratch = scratchNormalMap()), normalScale: new THREE.Vector2(k, k),
+  });
+  m.defines = { [SOFT_TERMINATOR]: '' };
+  m.userData.glass = true;
+  m.name = 'glass';
   return m;
 }
 

@@ -17,12 +17,12 @@
 //   manual  whoever set it last (self-tests aim it themselves)
 import * as THREE from 'three';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { CAMERA, DECK_ANCHOR_KM, HULL_GLASS_LAYER, M_TO_KM, POSES, WALK, hullToInterior, railPointHull } from './hull_frame.js?v=103';
-import { buildDeck } from './deck.js?v=103';
-import { Walk } from './walk.js?v=103';
-import { InteriorLighting } from './lighting.js?v=103';
-import { buildSwatchStrip, setTexturesWanted } from './trim.js?v=103';
-import { toRender } from '../scene.js?v=103';
+import { CAMERA, DECK_ANCHOR_KM, HULL_GLASS_LAYER, M_TO_KM, POSES, WALK, hullToInterior, railPointHull } from './hull_frame.js?v=104';
+import { buildDeck } from './deck.js?v=104';
+import { Walk } from './walk.js?v=104';
+import { InteriorLighting } from './lighting.js?v=104';
+import { buildSwatchStrip, setTexturesWanted } from './trim.js?v=104';
+import { toRender } from '../scene.js?v=104';
 
 const v3 = (p) => new THREE.Vector3(p.x, p.y, p.z);
 const DEFAULT_HINT = 'WASD walk · mouse look · E use · V leave';
@@ -200,6 +200,7 @@ export class InteriorRig {
     if (!this.boarded) return;
     if (this.mode === 'walk' && dt > 0) this.walk.update(dt);
     this.lighting.update({ sim: this.sim, shipView: this.shipView, eye: this.camera.position });
+    this.deck.animate({ t: performance.now() / 1000, dt, sim: this.sim });
     const q = this.shipView.quat, cam = this.stage.camera;
     this._tmp.copy(this.camera.position).multiplyScalar(M_TO_KM).add(this._anchor).applyQuaternion(q);
     cam.position.copy(this._tmp).add(this.shipView.grp.position);

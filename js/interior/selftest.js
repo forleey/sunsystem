@@ -3,8 +3,8 @@
 // drive the live frame loop through tick and put everything back afterwards:
 // interior pose, ship attitude, boarded state, pixel ratio.
 import * as THREE from 'three';
-import { toRender } from '../scene.js?v=103';
-import { POSES, SELFTEST, CUPOLA, ROOMS, LADDER, hullToInterior, railPointHull } from './hull_frame.js?v=103';
+import { toRender } from '../scene.js?v=104';
+import { POSES, SELFTEST, CUPOLA, ROOMS, LADDER, hullToInterior, railPointHull } from './hull_frame.js?v=104';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const NOSE = new THREE.Vector3(0, 0, -1);        // interior -Z is the hull nose
@@ -273,5 +273,23 @@ export function createSelfTests({ rig, stage, sim, shipView, tick }) {
     return { pass, mode, dpr1, dpr2 };
   }
 
-  return { windowTest, perf, walkTest };
+  // The hologram follows the sim: after 600 sim steps of 2e5 / 60 s (23 days)
+  // every planet sprite must have moved on the table, Mercury the most.
+  function holoTest() {
+    const holo = rig.deck.hologram;
+    const prev = snapshot();
+    if (!rig.boarded) rig.board();
+    tick(performance.now());
+    const before = holo.tracked.map((b) => b.sprite.position.clone());
+    for (let i = 0; i < 600; i++) sim.step(2e5 / 60);
+    tick(performance.now());
+    const moved = holo.tracked.map((b, i) => ({ name: b.body.name, m: +f3(b.sprite.position.distanceTo(before[i])) }));
+    restore(prev);
+    const most = moved.reduce((a, b) => (b.m > a.m ? b : a), moved[0]);
+    const pass = holo.tracked.length >= 8 && moved.every((x) => x.m > 0.0002) && most.m > 0.005;
+    console.log(`HOLOTEST result=${pass ? 'PASS' : 'FAIL'} bodies=${holo.tracked.length} most=${most.name}:${most.m}m ` + moved.map((x) => `${x.name}=${x.m}`).join(' '));
+    return { pass, bodies: holo.tracked.length, most, moved };
+  }
+
+  return { windowTest, perf, walkTest, holoTest };
 }

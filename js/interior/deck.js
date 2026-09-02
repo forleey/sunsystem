@@ -13,13 +13,21 @@
 // M2: every slab wears a trim sheet (trim.js) through a box UV projection in
 // metres, one merged mesh per material; the cupola has its seven panes,
 // frames, handrail and platform; the lights live in lighting.js.
+// M3: rooms/*.js dress the cockpit, the hold and engineering through the same
+// sinks (ctx.add for merged static geometry, ctx.group for standalone and
+// animated meshes, ctx.solids for collision, ctx.animators for per-frame
+// work). The cockpit's fore wall stops at the sill and its ceiling at rakeZ,
+// the tunnel's starboard wall has its three slits cut: those holes ARE the
+// windows, the space image shows through them.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  ROOMS, WELL, CUPOLA, CUPOLA_INTERIOR, SHELL, STEPS, LADDER, SEATS, CORE, SPAWN, WALK, OCCLUDER, doorways, hullToInterior, hullOutline,
-} from './hull_frame.js?v=103';
-import { surface, plain, boxUV } from './trim.js?v=103';
-import { SOFT_TERMINATOR } from '../models.js?v=103';
+  ROOMS, WELL, CUPOLA, CUPOLA_INTERIOR, SHELL, STEPS, LADDER, SEATS, SPAWN, WALK, OCCLUDER, COCKPIT, TUNNEL_SLITS, doorways, hullToInterior, hullOutline,
+} from './hull_frame.js?v=104';
+import { surface, plain, glass, boxUV } from './trim.js?v=104';
+import { buildCockpit } from './rooms/cockpit.js?v=104';
+import { buildHold } from './rooms/hold.js?v=104';
+import { buildEngineering } from './rooms/engineering.js?v=104';
 
 const T = SHELL.thickness;
 const SEGS = 48;
@@ -49,6 +57,11 @@ const FIXED = {
   ladder: () => plain({ color: 0x8a8f96, metalness: 0.7, roughness: 0.45 }),
   frame: () => plain({ color: 0x24262a, metalness: 0.85, roughness: 0.4 }),
   handrail: () => plain({ color: 0x9aa0a6, metalness: 0.8, roughness: 0.35 }),
+  console: () => surface('powder', { tint: 0x7a8086, grime: 0.3, tile: 0.6 }),
+  switchBase: () => plain({ color: 0x23262a, metalness: 0.4, roughness: 0.5 }),
+  lever: () => plain({ color: 0xb8bcc0, metalness: 0.9, roughness: 0.3 }),
+  tableTop: () => surface('plate', { tint: 0x9aa0a6, grime: 0.4, tile: 1.0 }),
+  bench: () => surface('rubber', { tint: 0xd8c8b4, grime: 0.25, tile: 0.5, metalness: 0.0, roughness: 0.95 }),
 };
 
 // hull-frame box (x range, y range, z range) -> interior AABB
@@ -246,32 +259,6 @@ function buildOccluder() {
   return g;
 }
 
-// A generated scratch-and-dust normal map for the cupola glass: flat blue with
-// a few hundred hairline scratches and dust specks, 512 px, tiled once per pane
-// metre through the box UVs. Strength comes from CUPOLA_INTERIOR.scratchStrength.
-function scratchNormalMap() {
-  const N = 512, c = document.createElement('canvas'); c.width = c.height = N;
-  const x = c.getContext('2d');
-  x.fillStyle = 'rgb(128,128,255)'; x.fillRect(0, 0, N, N);
-  let seed = 7;
-  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  x.lineWidth = 1;
-  for (let i = 0; i < 260; i++) {
-    const a = rnd() * Math.PI, L = 20 + rnd() * 160, px = rnd() * N, py = rnd() * N;
-    const nx = Math.round(128 + Math.cos(a + Math.PI / 2) * 40), ny = Math.round(128 + Math.sin(a + Math.PI / 2) * 40);
-    x.strokeStyle = `rgba(${nx},${ny},255,${0.35 + rnd() * 0.4})`;
-    x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * L, py + Math.sin(a) * L); x.stroke();
-  }
-  for (let i = 0; i < 900; i++) {
-    x.fillStyle = `rgba(${Math.round(100 + rnd() * 56)},${Math.round(100 + rnd() * 56)},255,0.5)`;
-    x.fillRect(rnd() * N, rnd() * N, 1, 1);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(1, 1);
-  return t;
-}
-
 export function buildDeck(interiorScene) {
   const group = new THREE.Group();
   group.name = 'deck';
@@ -290,17 +277,58 @@ export function buildDeck(interiorScene) {
     const [set, tint, tile] = LOOK[key][part];
     return [`${part}:${set}:${tint}:${tile || ''}`, () => surface(set, { tint, tile, grime: part === 'floor' ? 0.5 : 0.6 })];
   };
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  const glassMat = glass();
+  const animators = [];
+  const H2I = new THREE.Matrix4().makeRotationY(Math.PI);   // hull (x, y, z) -> interior (-x, y, -z)
+  const ctx = { add, solids, group, animators, FIXED, glassMat, H2I, hullBox, boxGeom, boxUV, barBetween };
+  // frames and glass of the three tunnel slits, in the interior frame, inside the slab's depth
+  const addTunnelSlits = (slab) => {
+    const S = TUNNEL_SLITS, f = S.frame, xIn = slab.max.x, xMid = (slab.min.x + slab.max.x) / 2;
+    const pos = [];
+    for (const zc of S.z) {
+      const z0 = -zc - S.length / 2, z1 = -zc + S.length / 2, y0 = S.y[0], y1 = S.y[1];
+      const bar = (yy0, yy1, zz0, zz1) => { const g = new THREE.BoxGeometry(f, yy1 - yy0, zz1 - zz0); g.translate(xIn - f / 2, (yy0 + yy1) / 2, (zz0 + zz1) / 2); add(g, 'frame', FIXED.frame); };
+      bar(y0 - f, y0, z0 - f, z1 + f); bar(y1, y1 + f, z0 - f, z1 + f); bar(y0, y1, z0 - f, z0); bar(y0, y1, z1, z1 + f);
+      pos.push(xMid, y0, z0, xMid, y1, z0, xMid, y1, z1, xMid, y0, z0, xMid, y1, z1, xMid, y0, z1);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    boxUV(g);
+    const m = new THREE.Mesh(g, glassMat);
+    m.name = 'slitPanes'; m.renderOrder = 10;
+    group.add(m);
+  };
 
   for (const [key, r] of Object.entries(ROOMS)) {
     rooms[key] = roomBox(r, key);
-    for (const s of wallSlabs(key, r, doors)) { solids.push(s); add(boxGeom(s), ...roomMat(key, 'wall')); }
+    for (const s of wallSlabs(key, r, doors)) {
+      solids.push(s);
+      if (key === 'cockpit' && near(s.min.z, -r.z[1])) {
+        // the fore wall is glass above the sill (rooms/cockpit.js frames it)
+        const low = { ...s, max: { ...s.max, y: Math.min(s.max.y, COCKPIT.sillY) } };
+        if (low.max.y > low.min.y + 1e-6) add(boxGeom(low), ...roomMat(key, 'wall'));
+        continue;
+      }
+      if (key === 'tunnel' && near(s.min.x, -TUNNEL_SLITS.x)) {
+        // the starboard wall carries the three slits: cut them out of the visual slab
+        let rects = [{ s0: s.min.z, s1: s.max.z, y0: s.min.y, y1: s.max.y }];
+        for (const zc of TUNNEL_SLITS.z) rects = cut(rects, { s0: -zc - TUNNEL_SLITS.length / 2, s1: -zc + TUNNEL_SLITS.length / 2, y0: TUNNEL_SLITS.y[0], y1: TUNNEL_SLITS.y[1] });
+        for (const q of rects) add(boxGeom({ min: { x: s.min.x, y: q.y0, z: q.s0 }, max: { x: s.max.x, y: q.y1, z: q.s1 } }), ...roomMat(key, 'wall'));
+        addTunnelSlits(s);
+        continue;
+      }
+      add(boxGeom(s), ...roomMat(key, 'wall'));
+    }
     const floor = hullBox(r.x[0], r.x[1], r.floorY - T, r.floorY, r.z[0], r.z[1], `${key}:floor`);
     // only the hold floor lies under the well: the sun's 6 x 6 m shadow frustum
     // reaches nothing else, and a receiving material pays the PCF taps per pixel
     solids.push(floor); add(boxGeom(floor), ...roomMat(key, 'floor'), { receive: key === 'hold' });
     const ceil = hullBox(r.x[0], r.x[1], r.ceilY, r.ceilY + T, r.z[0], r.z[1], `${key}:ceil`);
     solids.push(ceil);
-    if (key !== 'hold') add(boxGeom(ceil), ...roomMat(key, 'ceil'));   // the hold ceiling is the shape with the well hole below
+    if (key === 'cockpit') add(boxGeom(hullBox(r.x[0], r.x[1], r.ceilY, r.ceilY + T, r.z[0], COCKPIT.rakeZ)), ...roomMat(key, 'ceil'));   // glass forward of rakeZ
+    else if (key !== 'hold') add(boxGeom(ceil), ...roomMat(key, 'ceil'));   // the hold ceiling is the shape with the well hole below
     if (key.startsWith('corridor') || key.startsWith('passage') || key === 'tunnel') {
       const along = (key === 'corridorAft' || key === 'corridorFwd') ? 'x' : 'z';
       add(tubeDress(rooms[key], along), 'rib', FIXED.rib);
@@ -386,35 +414,16 @@ export function buildDeck(interiorScene) {
 
     const { paneGeom, frameGeom } = cupolaInterior(wc);
     add(frameGeom, 'frame', FIXED.frame, { cast: true });
-    // Additive glass: black diffuse, so the pane ADDS its reflections and
-    // highlights to the space image and never tints it (a normal-blended
-    // pane at 10 % opacity laid a 0.22 grey over the sky, at 2 % still 0.06,
-    // measured 02.09.2026). The environment it reflects is set by lighting.js
-    // (scene environment at LIGHTING.glassEnv, the studio map would be 0.09
-    // of grey sky at the scene's own intensity). Lamps and the sun make the
-    // highlights; the scratch map breaks them up.
-    const glass = new THREE.MeshPhysicalMaterial({
-      color: 0x000000, roughness: CUPOLA_INTERIOR.paneRoughness, metalness: 0, transparent: true, opacity: 1,
-      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false,
-      normalMap: scratchNormalMap(), normalScale: new THREE.Vector2(CUPOLA_INTERIOR.scratchStrength, CUPOLA_INTERIOR.scratchStrength),
-    });
-    glass.defines = { [SOFT_TERMINATOR]: '' };
-    const panes = new THREE.Mesh(paneGeom, glass);
+    const panes = new THREE.Mesh(paneGeom, glassMat);   // additive glass, see trim.js glass()
     panes.name = 'cupolaPanes';
     panes.renderOrder = 10;
     group.add(panes);
   }
 
-  // the drive core: a cylinder, its square footprint as a solid
-  {
-    const cc = hullToInterior(CORE.x, 0, CORE.z);
-    const g = new THREE.CylinderGeometry(CORE.radius, CORE.radius, CORE.topY - CORE.floorY, 32);
-    g.translate(cc.x, (CORE.topY + CORE.floorY) / 2, cc.z);
-    const m = new THREE.Mesh(g, plain({ color: 0x1a1d20, metalness: 0.3, roughness: 0.6, emissive: 0x0c2a44, emissiveIntensity: 0.25 }));   // M3.4 dresses it
-    m.name = 'core';
-    group.add(m);
-    solids.push(hullBox(CORE.x - CORE.radius, CORE.x + CORE.radius, CORE.floorY, CORE.topY, CORE.z - CORE.radius, CORE.z + CORE.radius, 'core'));
-  }
+  // the dressed rooms (M3): cockpit, hold, engineering. Props arrive later;
+  // propsReady resolves with their counts.
+  const propsReady = Promise.all([buildCockpit(ctx), buildHold(ctx), buildEngineering(ctx)])
+    .then((r) => r.reduce((a, b) => ({ placed: a.placed + b.placed, failed: a.failed + b.failed, triangles: a.triangles + b.triangles }), { placed: 0, failed: 0, triangles: 0 }));
 
   let triangles = 0;
   for (const [k, part] of parts) {
@@ -435,5 +444,9 @@ export function buildDeck(interiorScene) {
   const cupolaEye = hullToInterior(CUPOLA.x, CUPOLA.eyeY, CUPOLA.z);
 
   interiorScene.add(group);
-  return { group, solids, rooms, doors, seats, ladder: ladderInfo, spawn, cupolaEye, triangles: Math.round(triangles), materials: parts.size };
+  const animate = (frame) => { for (const a of animators) a(frame); };
+  return {
+    group, solids, rooms, doors, seats, ladder: ladderInfo, spawn, cupolaEye, animate, propsReady,
+    hologram: ctx.hologram, sparks: ctx.sparks, triangles: Math.round(triangles), materials: parts.size,
+  };
 }

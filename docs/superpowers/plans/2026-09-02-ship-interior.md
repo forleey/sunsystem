@@ -45,11 +45,11 @@
 
 ## M3 Cockpit and hold
 
-- [ ] **3.1 Cockpit.** Console with `vintage_spacecraft_instrument` and `retro_multimeter` gauges, `power_box_01` and generated toggle switches, four seats, overhead panel, five-pane forward window. Check: screenshot from the pilot seat.
-- [ ] **3.2 `hull_glass.js` canopy.** Km-scale five-pane canopy at the cockpit position plus three starboard slits along the tunnel. Check: chase-cam screenshot; from the pilot seat a frame of the interior window aligns with the exterior frame (rig pose looking along it).
-- [ ] **3.3 Hold.** Curved bench, round table, live system map hologram (positions from `sim.body(...)`, scaled, additive), engineering wall with pipes and the open breaker panel. Check: screenshot; the hologram moves in a 10 s warp test.
-- [ ] **3.4 Engineering core.** Cylinder with pulsing ring, gantry grating, red standby lamp, spark burst every 20 to 40 s using the existing explosion sprite kit. Check: screenshot.
-- [ ] **3.5 Acceptance.** Screenshot set `m3_*.png`; bump, deploy, live-check.
+- [x] **3.1 Cockpit.** Console with `vintage_spacecraft_instrument` and `retro_multimeter` gauges, `power_box_01` and generated toggle switches, four seats, overhead panel, five-pane forward window. Check: screenshot from the pilot seat.
+- [x] **3.2 `hull_glass.js` canopy.** Km-scale five-pane canopy at the cockpit position plus three starboard slits along the tunnel. Check: chase-cam screenshot; from the pilot seat a frame of the interior window aligns with the exterior frame (rig pose looking along it).
+- [x] **3.3 Hold.** Curved bench, round table, live system map hologram (positions from `sim.body(...)`, scaled, additive), engineering wall with pipes and the open breaker panel. Check: screenshot; the hologram moves in a 10 s warp test.
+- [x] **3.4 Engineering core.** Cylinder with pulsing ring, gantry grating, red standby lamp, spark burst every 20 to 40 s using the existing explosion sprite kit. Check: screenshot.
+- [x] **3.5 Acceptance.** Screenshot set `m3_*.png`; bump, deploy, live-check (v104).
 
 ## M4 Dressing
 

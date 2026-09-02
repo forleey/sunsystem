@@ -1,7 +1,7 @@
 // Sliders, HUD, body labels.
 import * as THREE from 'three';
-import { fmtKm, fmtSpeed, fmtWarp, C_KMS } from './data.js?v=103';
-import { toRender } from './scene.js?v=103';
+import { fmtKm, fmtSpeed, fmtWarp, C_KMS } from './data.js?v=104';
+import { toRender } from './scene.js?v=104';
 
 const $ = id => document.getElementById(id);
 

@@ -1,6 +1,7 @@
-// Exterior glass of the ship interior (design spec 7.3): the cupola bubble at
-// km scale as a child of shipView.grp, OUTSIDE the normalised GLB subtree so
-// playerPaint never blacks it out. One hexagonal top pane over six trapezoid
+// Exterior glass of the ship interior (design spec 7.3): the cupola bubble,
+// the cockpit canopy and the three tunnel slits at km scale as children of
+// shipView.grp, OUTSIDE the normalised GLB subtree so playerPaint never
+// blacks them out. One hexagonal top pane over six trapezoid
 // side panes, 8 cm anodised frames, an open collar that seats the ring on the
 // skin, and a warm emissive disc inside the bubble that makes the lit cupola
 // read from the chase cam on the night side.
@@ -11,7 +12,7 @@
 // Built in HULL metres (nose +Z): a half turn about Y is hullToInterior, the
 // group scale is the km. All numbers come from hull_frame.js.
 import * as THREE from 'three';
-import { CUPOLA, CUPOLA_GLASS, HULL_GLASS_LAYER, M_TO_KM } from './hull_frame.js?v=103';
+import { CUPOLA, CUPOLA_GLASS, CANOPY, COCKPIT, TUNNEL_SLITS, HULL_GLASS_LAYER, M_TO_KM } from './hull_frame.js?v=104';
 
 const FRAME = new THREE.MeshStandardMaterial({ color: 0x2a2d31, metalness: 0.8, roughness: 0.45, side: THREE.DoubleSide });
 const PANE = new THREE.MeshPhysicalMaterial({
@@ -77,6 +78,42 @@ export function addHullGlass(shipView) {
   d.rotation.x = -Math.PI / 2;
   d.position.y = disc.y;
   grp.add(d);
+
+  // ---- the cockpit canopy: panes on the probed skin (CANOPY), a warm glow
+  // surface under them, frames along the mullion columns COCKPIT.mullions and
+  // around the edge, so the exterior grid is the interior grid seen from outside
+  {
+    const { z: zs, x: xs, skinY, lift, glow } = CANOPY;
+    const P = (i, j, dy) => [xs[j], skinY[i][j] + dy, zs[i]];
+    const paneTris = [], glowTris = [];
+    for (let i = 0; i < zs.length - 1; i++) for (let j = 0; j < xs.length - 1; j++) {
+      paneTris.push([P(i, j, lift), P(i, j + 1, lift), P(i + 1, j + 1, lift)], [P(i, j, lift), P(i + 1, j + 1, lift), P(i + 1, j, lift)]);
+      const gl = lift - glow;
+      glowTris.push([P(i, j, gl), P(i, j + 1, gl), P(i + 1, j + 1, gl)], [P(i, j, gl), P(i + 1, j + 1, gl), P(i + 1, j, gl)]);
+    }
+    grp.add(new THREE.Mesh(facets(paneTris), PANE));
+    grp.add(new THREE.Mesh(facets(glowTris), DISC));
+    const mull = new Set(COCKPIT.mullions.map(String));
+    for (let j = 0; j < xs.length; j++) {
+      const edge = j === 0 || j === xs.length - 1;
+      if (!edge && !mull.has(String(xs[j]))) continue;
+      for (let i = 0; i < zs.length - 1; i++) grp.add(bar(P(i, j, lift), P(i + 1, j, lift)));
+    }
+    for (const i of [0, zs.length - 1]) for (let j = 0; j < xs.length - 1; j++) grp.add(bar(P(i, j, lift), P(i, j + 1, lift)));
+  }
+
+  // ---- the three tunnel slits: emissive patches on the starboard flank
+  {
+    const S = TUNNEL_SLITS, t = S.exterior.thickness;
+    for (const zc of S.z) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(t, S.y[1] - S.y[0], S.length), DISC);
+      m.position.set(S.exterior.x, (S.y[0] + S.y[1]) / 2, zc);
+      grp.add(m);
+      const fr = new THREE.Mesh(new THREE.BoxGeometry(t * 0.8, S.y[1] - S.y[0] + 2 * S.frame, S.length + 2 * S.frame), FRAME);
+      fr.position.set(S.exterior.x - t * 0.1, (S.y[0] + S.y[1]) / 2, zc);
+      grp.add(fr);
+    }
+  }
 
   grp.traverse(o => o.layers.set(HULL_GLASS_LAYER));
   shipView.grp.add(grp);
