@@ -1,295 +1,402 @@
-// Self-tests of the ship interior (design spec 11), reached from the console
-// or the offscreen browser as __dbg.interior.windowTest() and .perf(). Both
-// drive the live frame loop through tick and put everything back afterwards:
-// interior pose, ship attitude, boarded state, pixel ratio.
 import * as THREE from 'three';
-import { toRender } from '../scene.js?v=104';
-import { POSES, SELFTEST, CUPOLA, ROOMS, LADDER, hullToInterior, railPointHull } from './hull_frame.js?v=104';
+import { floor, point, ports, rooms } from './plan.js?v=116';
 
-const UP = new THREE.Vector3(0, 1, 0);
-const NOSE = new THREE.Vector3(0, 0, -1);        // interior -Z is the hull nose
-const py = (b) => (b ? 'True' : 'False');
-const f3 = (x) => x.toFixed(3);
-const sub = (a, b) => new THREE.Vector3(a.x - b.x, a.y - b.y, a.z - b.z);
+// Waypoints in room space. Exercise the gaps beside the table and stretcher,
+// the shower step, both coolant consoles and the real standing point at the helm.
+const routes = {
+  cockpit: [
+    [0, 1.84],
+    [0.91, 1.84],
+    [0.91, 2.55],
+  ],
+  sleeping: [[0, 2.73]],
+  galley: [
+    [0, 1.26],
+    [-0.556, 1.26],
+    [-0.556, 2.18],
+  ],
+  wash: [
+    [0, 1.33],
+    [-0.83, 1.33],
+    [-0.83, 2.65],
+  ],
+  medical: [
+    [0, 0.55],
+    [0.59, 0.55],
+    [0.59, 2.16],
+  ],
+  life: [[0, 2.04]],
+  workshop: [[0, 2.09]],
+  cargo: [[0, 2.68]],
+  airlock: [[0, 2.32]],
+  engineering: [
+    [0, 1.327],
+    [1.935, 1.327],
+    [1.935, 2.58],
+  ],
+};
 
-export function createSelfTests({ rig, stage, sim, shipView, tick }) {
-  const { renderer, composer, camera } = stage;
-
-  // The composite before the film look. Every pass behind the interior pass
-  // that swaps buffers is a ShaderPass; the last one renders to screen and
-  // still swaps, so the last off-screen image (after FXAA, or after the
-  // OutputPass when the film look is off) ends up in composer.writeBuffer.
-  // Values are display-encoded there (tone map + sRGB), 0..1, row 0 at the
-  // bottom like NDC. Read once per pose, then sampled in JS.
-  function readFrame() {
-    const rt = composer.writeBuffer, w = rt.width, h = rt.height;
-    const half = rt.texture.type === THREE.HalfFloatType;
-    const buf = half ? new Uint16Array(w * h * 4) : new Uint8Array(w * h * 4);
-    renderer.readRenderTargetPixels(rt, 0, 0, w, h, buf);
-    const px = half ? (i) => THREE.DataUtils.fromHalfFloat(buf[i]) : (i) => buf[i] / 255;
-    const lum = (x, y) => { const i = 4 * (y * w + x); return 0.2126 * px(i) + 0.7152 * px(i + 1) + 0.0722 * px(i + 2); };
-    return { w, h, lum };
-  }
-  // mean luminance of the block around a render-space point projected by the space camera
-  function blockLum(fr, p) {
-    const v = p.clone().project(camera);
-    const cx = Math.round((v.x + 1) / 2 * fr.w), cy = Math.round((v.y + 1) / 2 * fr.h), r = SELFTEST.block >> 1;
-    let s = 0, n = 0;
-    for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
-      if (x >= 0 && y >= 0 && x < fr.w && y < fr.h) { s += fr.lum(x, y); n++; }
+// Called with the actual Walk input and door controllers, both in WebKit
+// and in the offline regression. No teleporting through the threshold.
+export function exerciseDoors(rig) {
+  const { deck, walk } = rig,
+    dt = 1 / 60,
+    checked = [];
+  const verify = (ok, label) => {
+    if (!ok) throw new Error(label);
+  };
+  const step = (moving = false) => {
+    walk.pressed.clear();
+    if (moving) walk.pressed.add('KeyW');
+    rig.update(dt);
+    if (walk.state === 'seated') return;
+    const box = walk.bodyBox(walk.pos);
+    for (const d of deck.doors) {
+      for (const s of d.solids) verify(!walk.overlaps(box, s), s.tag + ' touched the player');
     }
-    return { lum: n ? s / n : 0, ndc: [+v.x.toFixed(3), +v.y.toFixed(3)] };
-  }
-
-  const walk = rig.walk;
-  const snapshot = () => ({
-    boarded: rig.boarded, railT: rig.railT, mode: rig.mode,
-    quat: shipView.quat.clone(), angVel: shipView.angVel.clone(),
-    pos: rig.camera.position.clone(), rot: rig.camera.quaternion.clone(), up: rig.camera.up.clone(),
-    walk: { pos: walk.pos.clone(), yaw: walk.yaw, pitch: walk.pitch, state: walk.state, seat: walk.seat, eyeOffset: walk.eyeOffset },
-  });
-  function restore(s) {
-    shipView.quat.copy(s.quat); shipView.angVel.copy(s.angVel);
-    walk.pos.copy(s.walk.pos); walk.yaw = s.walk.yaw; walk.pitch = s.walk.pitch;
-    walk.state = s.walk.state; walk.seat = s.walk.seat; walk.eyeOffset = s.walk.eyeOffset; walk.climb = null;
-    rig.camera.position.copy(s.pos); rig.camera.quaternion.copy(s.rot); rig.camera.up.copy(s.up);
-    rig.camera.updateMatrixWorld(true);
-    rig.railT = s.railT; rig.mode = s.mode;
-    if (!s.boarded) rig.leave();
-  }
-  // interior camera at a hull-frame eye point, looking along an interior direction
-  function aim(eye, fwd, up) {
-    const p = hullToInterior(eye.x, eye.y, eye.z);
-    rig.setManual();
-    rig.camera.position.set(p.x, p.y, p.z);
-    rig.camera.up.copy(up);
-    rig.camera.lookAt(p.x + fwd.x, p.y + fwd.y, p.z + fwd.z);
-    rig.camera.updateMatrixWorld(true);
-  }
-
-  // Seat in the cupola, turn the ship so the real Earth stands over the well,
-  // render, read back: Earth at its centre and on its lit side. Then the rail,
-  // looking at the hold's starboard wall: no pixel of that frame may be space.
-  async function windowTest() {
-    const prev = snapshot();
-    if (!rig.boarded) rig.board();
-    const ship = sim.ship, earth = sim.body('Earth'), sun = sim.bodies[0];
-    // interior camera straight up: the space camera's forward is q * +Y, so
-    // q taking +Y onto the Earth direction centres the Earth (spec 4.2)
-    const ec = toRender(sub(earth.pos, ship.pos), new THREE.Vector3());
-    const e = ec.clone().normalize();
-    aim(POSES.cupola.eye, UP, NOSE);
-    shipView.quat.setFromUnitVectors(UP, e);
-    shipView.angVel.set(0, 0, 0);
-    tick(performance.now());
-    let fr = readFrame();
-    // the start orbit parks the ship over the night side, so the centre can
-    // be city lights alone: the lit point lies toward the sun, across the view
-    const s = toRender(sub(sun.pos, earth.pos), new THREE.Vector3());
-    const across = s.addScaledVector(e, -s.dot(e)).normalize();
-    const centre = blockLum(fr, ec);
-    const lit = blockLum(fr, ec.clone().addScaledVector(across, earth.r * SELFTEST.litOffset));
-    const sky = blockLum(fr, ec.clone().addScaledVector(across, -earth.r * 2.5));   // off the disc, for reference
-    const earthSeen = Math.max(centre.lum, lit.lum) > SELFTEST.earthLum && Math.max(centre.lum, lit.lum) > sky.lum * 3;
-
-    // the wall: rail middle, eye height, looking along hull +X (interior -X)
-    const rp = railPointHull(0.5);
-    aim({ x: rp.x, y: rp.y, z: rp.z }, new THREE.Vector3(-1, 0, 0), UP);
-    tick(performance.now());
-    fr = readFrame();
-    // M2: no wall or floor pixel may reach the bloom threshold. The lamps hang
-    // under the ceiling and bloom on purpose, so the count takes the lower
-    // bloomBand of the frame (floor, wall, the hold's far side); row 0 is the bottom.
-    const bloomRows = Math.floor(fr.h * SELFTEST.bloomBand);
-    let leaks = 0, wallMin = 1, wallMax = 0, wallBloom = 0, lx = 0, ly = 0;
-    const grid = Array.from({ length: 5 }, () => new Array(8).fill(0));   // leak counts per frame cell, row 0 at the bottom
-    for (let y = 0; y < fr.h; y++) for (let x = 0; x < fr.w; x++) {
-      const l = fr.lum(x, y);
-      if (l < SELFTEST.skyLum) { leaks++; lx += x; ly += y; grid[Math.floor(y * 5 / fr.h)][Math.floor(x * 8 / fr.w)]++; }
-      if (y < bloomRows && l > SELFTEST.bloomLum) wallBloom++;
-      if (l < wallMin) wallMin = l;
-      if (l > wallMax) wallMax = l;
+    verify(walk.roomAt() && walk.pos.y >= floor - 0.002, 'Left the pressure hull');
+  };
+  const wait = (s) => {
+    for (let i = 0; i < Math.ceil(s / dt); i++) step();
+  };
+  const go = ({ x, z }) => {
+    for (let i = 0; i < 420; i++) {
+      const dx = x - walk.pos.x,
+        dz = z - walk.pos.z;
+      if (Math.hypot(dx, dz) < 0.022) return;
+      walk.yaw = Math.atan2(-dx, -dz);
+      step(true);
     }
-    restore(prev);
-    const pass = earthSeen && leaks === 0 && wallBloom === 0;
-    const r = {
-      pass, earthSeen, leaks, wallBloom, centreLum: +f3(centre.lum), litLum: +f3(lit.lum), skyLum: +f3(sky.lum),
-      wallMin: +f3(wallMin), wallMax: +f3(wallMax), leakAt: leaks ? [+(lx / leaks / fr.w).toFixed(3), +(ly / leaks / fr.h).toFixed(3)] : null, leakGrid: leaks ? grid : null, earthNdc: centre.ndc, pixels: fr.w * fr.h, cupolaZ: CUPOLA.z,
-    };
-    console.log(`WINDOWTEST result=${pass ? 'PASS' : 'FAIL'} earthSeen=${py(earthSeen)} leaks=${leaks} wallBloom=${wallBloom} centre=${f3(centre.lum)} lit=${f3(lit.lum)} sky=${f3(sky.lum)} wall=${f3(wallMin)}..${f3(wallMax)} ndc=${centre.ndc}`);
-    return r;
-  }
-
-  // Walks the deck without input events: hold, ladder (climb, sit under the
-  // cupola, climb down), fore passage, ring, bunks, aft ring, engineering, aft
-  // passage, port ring, airlock, tunnel, cockpit, pilot seat. Runs the walk
-  // controller synchronously at 60 Hz through its step() seam and checks
-  // moved / grounded / never fell / never stuck, rooms visited, both seats.
-  function walkTest() {
-    const prev = snapshot();
-    if (!rig.boarded) rig.board();
+    throw new Error(
+      'Route to ' + [x, z] + ' blocked at ' + [walk.pos.x, walk.pos.z].map((v) => v.toFixed(3))
+    );
+  };
+  const visible = () =>
+    Array.from(deck.zones)
+      .filter(([, zone]) => zone.visible)
+      .map(([id]) => id);
+  verify(deck.player === walk && deck.doors.length === Object.keys(rooms).length - 1, 'Disconnected doors');
+  const saved = {
+    mode: rig.mode,
+    pos: walk.pos.clone(),
+    look: { ...walk.look },
+    pressed: new Set(walk.pressed),
+    stats: { ...walk.stats },
+  };
+  const props = ['yaw', 'pitch', 'state', 'seat', 'eyeOffset', 'vy', 'grounded', 'useQueued'];
+  for (const key of props) saved[key] = walk[key];
+  const motors = deck.doors.map(({ progress, target, clearTime, onMotor }) => ({
+    progress,
+    target,
+    clearTime,
+    onMotor,
+  }));
+  try {
     rig.mode = 'walk';
-    walk.spawn();
-    walk.stats = { fell: 0, minFeet: Infinity };
-    const dt = 1 / 60;
-    const H = (x, z) => hullToInterior(x, 0, z);
-    const path = [
-      H(0, -20), H(0, -17.55), { use: 'ladder' }, { wait: 1 }, { use: 'stand' },
-      H(1.2, -17.55), H(1.2, -15), H(0, -13.2), H(0, -11.2), H(9, -11.2), H(9, -8), H(9, -11.2),
-      H(10.8, -11.2), H(10.8, -28.8), H(0, -28.8), H(0, -32), H(0, -28.8), H(0, -26.8), H(0, -24),
-      H(0, -26.8), H(0, -28.8), H(-10.8, -28.8), H(-10.8, -11.2), H(-9.5, -11.2), H(-9.5, -8.5),
-      H(-9.5, -11.2), H(0, -11.2), H(0, 0), H(0, 8), H(0, 12), H(-0.9, 14.4), { use: 'sit' }, { wait: 0.5 }, { use: 'stand' },
-    ];
-    const rooms = new Set();
-    let time = 0, stuckAt = null, fellAt = null, maxDrop = 0, moved = 0, airborne = 0;
-    const last = walk.pos.clone();
-    const observe = () => {
-      const r = walk.roomAt();
-      if (r) rooms.add(r);
-      if (walk.state === 'walk') {
-        if (!walk.grounded) airborne++;
-        const floor = r ? rig.deck.rooms[r].min.y : null;
-        if (floor !== null && walk.pos.y < floor - 0.05) { fellAt = fellAt || { t: +time.toFixed(2), room: r, y: +walk.pos.y.toFixed(3) }; maxDrop = Math.max(maxDrop, floor - walk.pos.y); }
+    walk.useQueued = false;
+    walk.look.x = walk.look.y = 0;
+    for (const d of deck.doors) d.onMotor = null;
+    deck.reset();
+    walk.poseStand(point('corridor', [0, 0, -6.4]));
+    go(point('corridor', [0, 0, 6.4]));
+    verify(
+      deck.doors.every((d) => d.progress === 0),
+      'Doors opened while passing down the centreline'
+    );
+    for (const door of deck.doors) {
+      const { id, delay } = door.spec,
+        route = routes[id];
+      const at = ([x, d]) => point(id, [x, 0, -d]);
+      const approach = at([0, -1.44]),
+        threshold = at([0, 0]);
+      go(approach);
+      wait(0.1);
+      verify(door.progress === 0 && visible().length === 1, id + ' should start closed');
+      verify(
+        door.solids.every((s) => deck.solids.includes(s)),
+        id + ' missing collisions'
+      );
+      go(threshold);
+      wait(delay + 0.7);
+      verify(
+        door.open && visible().includes(id) && visible().includes('corridor'),
+        id + ' occupied threshold'
+      );
+      for (const p of route) go(at(p));
+      wait(delay + 0.76);
+      verify(
+        walk.roomAt() === id && !door.progress && visible().length === 1 && visible()[0] === id,
+        id + ' close from inside'
+      );
+      if (id === 'wash') verify(walk.pos.y > floor + 0.08, 'Shower step');
+      const seatName = { cockpit: 'pilot', sleeping: 'desk', galley: 'mess' }[id];
+      if (seatName) {
+        const seat = deck.seats[seatName];
+        if (seatName === 'mess') go(at([-0.556, 1.414]));
+        go(seat.stand);
+        walk.useQueued = true;
+        step();
+        verify(walk.state === 'seated' && walk.seat === seat, 'Sit at ' + seatName);
+        walk.useQueued = true;
+        step();
+        verify(walk.state === 'walk' && walk.roomAt() === id, 'Stand at ' + seatName);
       }
-      moved += walk.pos.distanceTo(last); last.copy(walk.pos);
-    };
-    for (const leg of path) {
-      if (leg.use) {
-        walk.step(dt, { use: true }); time += dt; observe();
-        let guard = 0;
-        while (walk.state === 'climb' && guard++ < 60 * 12) { walk.step(dt, {}); time += dt; observe(); }
-        if (leg.use === 'ladder' && walk.state !== 'seated') stuckAt = stuckAt || { t: +time.toFixed(2), at: 'ladder', state: walk.state };
-        if (leg.use === 'sit' && walk.state !== 'seated') stuckAt = stuckAt || { t: +time.toFixed(2), at: 'seat', state: walk.state, room: walk.roomAt() };
-        if (leg.use === 'stand' && walk.state !== 'walk') stuckAt = stuckAt || { t: +time.toFixed(2), at: 'stand', state: walk.state };
-        continue;
+      const back = route.slice(0, -1).reverse();
+      for (const p of back) go(at(p));
+      if (id === 'engineering') {
+        for (const [x, z] of route.slice(1)) go(at([-x, z]));
+        for (const [x, z] of back) go(at([-x, z]));
       }
-      if (leg.wait) { for (let i = 0; i < leg.wait * 60; i++) { walk.step(dt, {}); time += dt; observe(); } continue; }
-      let best = Infinity, sinceProgress = 0, n = 0;
-      for (;;) {
-        const dx = leg.x - walk.pos.x, dz = leg.z - walk.pos.z, dist = Math.hypot(dx, dz);
-        if (dist < 0.25) break;
-        if (dist < best - 0.02) { best = dist; sinceProgress = 0; } else sinceProgress += dt;
-        if (sinceProgress > 2 || n++ > 60 * 40) { stuckAt = stuckAt || { t: +time.toFixed(2), room: walk.roomAt(), pos: walk.pos.toArray().map(v => +v.toFixed(2)), target: [leg.x, leg.z], dist: +dist.toFixed(2) }; break; }
-        walk.yaw = Math.atan2(-dx, -dz);
-        walk.step(dt, { fwd: 1 }); time += dt; observe();
-      }
-      if (stuckAt) break;
+      go(threshold);
+      wait(0.46);
+      verify(door.open, id + ' open from inside');
+      go(approach);
+      wait(delay - 0.23);
+      verify(door.open && walk.roomAt() === 'corridor', id + ' delay');
+      wait(0.33);
+      verify(!door.target && door.progress > 0 && door.progress < 1, id + ' closing');
+      go(at([0, -0.875]));
+      verify(door.target === 1 && door.progress > 0, id + ' reverse in motion');
+      wait(0.68);
+      verify(door.open, id + ' re-open');
+      go(approach);
+      wait(delay + 0.76);
+      verify(
+        !door.progress && visible().length === 1 && visible()[0] === 'corridor',
+        id + ' close from passage'
+      );
+      checked.push(id);
     }
-    const st = walk.stats;
-    const wanted = Object.keys(ROOMS);
-    const missing = wanted.filter(k => !rooms.has(k));
-    const pass = !stuckAt && !fellAt && !!st.climbed && !!st.sat_cupola && !!st.sat_pilot && missing.length === 0 && moved > 100;
-    restore(prev);
-    const r = {
-      pass, rooms: rooms.size, missing, climbed: !!st.climbed, satCupola: !!st.sat_cupola, satCockpit: !!st.sat_pilot,
-      moved: +moved.toFixed(1), seconds: +time.toFixed(1), airborneFrames: airborne, stuckAt, fellAt, maxDrop: +maxDrop.toFixed(3),
-      ladderSeconds: LADDER.climbSeconds,
-    };
-    console.log(`WALKTEST result=${pass ? 'PASS' : 'FAIL'} rooms=${rooms.size}/${wanted.length} climbed=${py(r.climbed)} satCupola=${py(r.satCupola)} satCockpit=${py(r.satCockpit)} moved=${r.moved}m in ${r.seconds}s airborne=${airborne} stuck=${stuckAt ? JSON.stringify(stuckAt) : 'no'} fell=${fellAt ? JSON.stringify(fellAt) : 'no'}`);
-    return r;
+    return { pass: true, checked, collisionFree: true, bothSides: true, reversal: true, helm: true };
+  } finally {
+    for (const key of props) walk[key] = saved[key];
+    walk.pos.copy(saved.pos);
+    Object.assign(walk.look, saved.look);
+    walk.pressed.clear();
+    for (const key of saved.pressed) walk.pressed.add(key);
+    walk.stats = saved.stats;
+    deck.doors.forEach((d, i) => {
+      Object.assign(d, motors[i]);
+      d.pose();
+    });
+    deck.syncDoors();
+    rig.mode = saved.mode;
+    walk.applyCamera();
+    walk.updateHint();
+    rig.update(0);
   }
+}
 
-  // Rail ride, t sweeping 0 -> 1 -> 0 over each half: the first half at DPR 1,
-  // the second at the device's ratio (capped at 2). Two modes, chosen by
-  // whether rAF fires at all:
-  //   raf   the tab is visible: frame time is the spacing of our own rAF
-  //         callbacks, which run in the same frames as the game loop. Honest
-  //         wall time, capped by vsync.
-  //   sync  the tab is hidden (Heddle's offscreen WebKit parks it and rAF
-  //         never fires): frames are driven through tick() on a synthetic
-  //         16.7 ms clock and each one ends in gl.finish(), so the time
-  //         covers CPU and GPU of the whole composer. No vsync cap, so the
-  //         mean is the true cost per frame, not the display cadence.
-  // cpu is the CPU side of composer.render alone (submit only) in both modes.
-  async function perf(seconds = 10) {
-    const prev = snapshot(), prevPr = renderer.getPixelRatio();
+export function probeWindows(group) {
+  group.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster();
+  ray.far = 2;
+  return ports.map((p) => {
+    const up = new THREE.Vector3(0, 1, 0),
+      side = new THREE.Vector3().crossVectors(up, p.normal);
+    const start = p.center.clone().addScaledVector(p.normal, -0.28);
+    for (const [a, b] of [
+      [0, 0],
+      [0.78, 0],
+      [-0.78, 0],
+      [0, 0.78],
+      [0, -0.78],
+    ]) {
+      ray.set(
+        start
+          .clone()
+          .addScaledVector(side, a * p.radius)
+          .addScaledVector(up, b * p.radius),
+        p.normal
+      );
+      const hit = ray.intersectObject(group, true)[0];
+      if (hit) return { name: p.name, clear: false, blockedBy: hit.object.name };
+    }
+    return { name: p.name, clear: true };
+  });
+}
+
+export function createSelfTests({ rig, stage, shipView, tick }) {
+  const ready = async () => {
     if (!rig.boarded) rig.board();
-    const gl = renderer.getContext();
-    const cpu = [], orig = composer.render;
-    composer.render = function (...a) { const t0 = performance.now(); orig.apply(this, a); cpu.push(performance.now() - t0); };
-    const stats = (xs) => {
-      const s = [...xs].sort((a, b) => a - b), n = s.length;
-      return { mean: +(s.reduce((a, b) => a + b, 0) / (n || 1)).toFixed(2), p95: +(s[Math.min(n - 1, Math.floor(n * 0.95))] || 0).toFixed(2), n };
+    await rig.ready;
+    if (!rig.deck.loaded) throw rig.deck.error;
+  };
+  async function doorTest() {
+    await ready();
+    return exerciseDoors(rig);
+  }
+  async function windowTest() {
+    await ready();
+    rig.update(0);
+    const ports = probeWindows(rig.deck.group);
+    const expected = rig.camera.position
+      .clone()
+      .multiplyScalar(0.001)
+      .applyQuaternion(shipView.quat)
+      .add(shipView.grp.position);
+    const poseError = stage.camera.position.distanceTo(expected);
+    const quaternionError =
+      1 - Math.abs(stage.camera.quaternion.dot(shipView.quat.clone().multiply(rig.camera.quaternion)));
+    const pass =
+      ports.every((p) => p.clear) &&
+      poseError < 1e-8 &&
+      quaternionError < 1e-8 &&
+      stage.composer.passes[1] === rig.pass &&
+      rig.pass.clearDepth &&
+      !rig.pass.clear &&
+      rig.scene.background === null;
+    return {
+      pass,
+      ports,
+      poseError,
+      quaternionError,
+      realSpaceScene: stage.composer.passes[0].scene === stage.scene,
+      rooms: Object.keys(rig.deck.rooms),
     };
-    const rafAlive = () => new Promise(res => {
-      let hit = false;
-      requestAnimationFrame(() => { hit = true; res(true); });
-      setTimeout(() => { if (!hit) res(false); }, 300);
+  }
+  async function budget() {
+    await ready();
+    const maps = new Set();
+    const visibleRooms = [],
+      visible = { triangles: 0, batches: 0 };
+    for (const [id, part] of rig.deck.zones) if (part.visible) visibleRooms.push(id);
+    rig.deck.group.traverseVisible((mesh) => {
+      if (!mesh.isMesh) return;
+      visible.batches++;
+      visible.triangles +=
+        ((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) *
+          (mesh.isInstancedMesh ? mesh.count : 1)) /
+        3;
     });
-    const mode = document.hidden || !(await rafAlive()) ? 'sync' : 'raf';
-    const rideRaf = (pr) => new Promise(res => {
-      stage.setPixelRatio(pr);
-      const dts = [], c0 = cpu.length;
-      let start = null, t0 = 0;
-      const step = (now) => {
-        if (start === null) start = now; else dts.push(now - t0);
-        t0 = now;
-        const u = (now - start) / 1000 / (seconds / 2);
-        rig.setRail(u < 0.5 ? u * 2 : 2 - u * 2);
-        if (u < 1) requestAnimationFrame(step);
-        else res({ ...stats(dts), cpu: stats(cpu.slice(c0)).mean, dpr: pr });
-      };
-      requestAnimationFrame(step);
+    let coated = 0;
+    rig.deck.group.traverse((o) => {
+      if (o.isMesh && o.material.defines?.WEATHERED !== undefined) {
+        coated++;
+        if (o.material.patina) maps.add(o.material.patina);
+      }
     });
-    const rideSync = (pr) => new Promise(res => {
-      stage.setPixelRatio(pr);
-      const dts = [], c0 = cpu.length;
-      const frames = Math.max(30, Math.round(seconds / 2 * 60));
-      let clock = performance.now(), spent = 0;
-      const px1 = new Uint8Array(4);
-      // chunked through setTimeout so the page keeps answering evals meanwhile
-      let i = 0;
-      const chunk = () => {
-        const until = Math.min(frames, i + 10);
-        for (; i < until; i++) {
-          const u = i / frames;
-          rig.setRail(u < 0.5 ? u * 2 : 2 - u * 2);
-          clock += 1000 / 60;
-          const t0 = performance.now();
-          tick(clock);
-          // gl.finish() returns early in WebKit's GPU process; a 1-pixel read
-          // of the default framebuffer is the stall that waits for the frame
-          renderer.setRenderTarget(null);
-          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1);
-          dts.push(performance.now() - t0);
-          spent += dts[dts.length - 1];
+    return {
+      rooms: Object.keys(rig.deck.rooms),
+      visibleRooms,
+      visible,
+      triangles: rig.deck.triangles,
+      drawBatches: rig.deck.drawBatches,
+      materials: rig.deck.materials,
+      assetTextures: rig.deck.textures,
+      coated,
+      sharedPatinaMap: maps.size === 1 && !!maps.values().next().value?.isDataTexture,
+      pointLights: rig.scene.children.filter((n) => n.isPointLight).length,
+      lights: rig.scene.children.filter((n) => n.isLight).length,
+    };
+  }
+  async function lightingTest() {
+    await ready();
+    rig.update(0);
+    tick(performance.now());
+    const sun = rig.lighting.sun,
+      shadow = sun.shadow;
+    if (!sun.visible) return { pass: false, error: 'Use a sunlit attitude for the shadow comparison' };
+    rig.deck.group.updateMatrixWorld(true);
+    const direction = sun.position.clone().sub(sun.target.position).normalize();
+    const ray = new THREE.Raycaster(),
+      pixel = new Uint8Array(4),
+      samples = [];
+    // Compare the rendered Sun depth with actual mesh intersections, in the
+    // clear central air volume. This verifies the map used by the light shafts.
+    const casters = [];
+    rig.deck.group.traverseVisible((o) => {
+      if (o.isMesh && o.castShadow) casters.push(o);
+    });
+    for (const x of [-1.4, 0, 1.4])
+      for (const y of [0.11, 0.68, 1.34])
+        for (const z of [-8.94, -9.64, -10.65, -11.55]) {
+          const point = new THREE.Vector3(x, y, z),
+            p = point.clone().applyMatrix4(shadow.matrix);
+          if (p.x <= 0 || p.x >= 1 || p.y <= 0 || p.y >= 1) continue;
+          stage.renderer.readRenderTargetPixels(
+            shadow.map,
+            Math.floor(p.x * shadow.mapSize.x),
+            Math.floor(p.y * shadow.mapSize.y),
+            1,
+            1,
+            pixel
+          );
+          const depth = pixel[0] / 256 + pixel[1] / 65536 + pixel[2] / 16777216 + pixel[3] / (255 * 16777216);
+          const gpuLit = p.z <= depth + 0.0001;
+          ray.set(point, direction);
+          ray.near = 0.01;
+          ray.far = shadow.camera.far;
+          const meshLit = ray.intersectObjects(casters, false).length === 0;
+          samples.push({ point: [x, y, z], gpuLit, meshLit });
         }
-        if (i < frames) setTimeout(chunk, 0);
-        // performance.now() is 1 ms coarse here, so the mean comes from the
-        // sum over all frames and p95 stays a coarse figure
-        else res({ ...stats(dts), mean: +(spent / frames).toFixed(2), cpu: stats(cpu.slice(c0)).mean, dpr: pr });
-      };
-      chunk();
-    });
-    const ride = mode === 'raf' ? rideRaf : rideSync;
-    const dpr1 = await ride(1);
-    const dpr2 = await ride(Math.min(window.devicePixelRatio, 2));
-    composer.render = orig;
-    stage.setPixelRatio(prevPr);
-    restore(prev);
-    const budget = 1000 / 60;
-    const pass = dpr2.mean <= budget;
-    console.log(`PERF result=${pass ? 'PASS' : 'FAIL'} mode=${mode} dpr1 mean=${dpr1.mean} p95=${dpr1.p95} n=${dpr1.n} cpu=${dpr1.cpu} dpr2(${dpr2.dpr}) mean=${dpr2.mean} p95=${dpr2.p95} n=${dpr2.n} cpu=${dpr2.cpu} (ms per frame, budget ${budget.toFixed(1)})`);
-    return { pass, mode, dpr1, dpr2 };
+    const matches = samples.filter((p) => p.gpuLit === p.meshLit).length;
+    const lit = samples.filter((p) => p.meshLit).length,
+      blocked = samples.length - lit;
+    const localLights = rig.lighting.practicals.filter((l) => l.intensity > 0);
+    const litByRoom =
+      localLights.length > 0 &&
+      localLights.every((l) =>
+        rig.deck.lamps.some(
+          (source) =>
+            rig.deck.zones.get(source.room).visible &&
+            source.position.equals(l.position) &&
+            source.watts >= l.intensity
+        )
+      );
+    const depthBuffers = [stage.composer.renderTarget1, stage.composer.renderTarget2].every(
+      (t) => t.depthTexture?.isDepthTexture
+    );
+    const ambient = rig.lighting.ambient.intensity;
+    const faintFill =
+      ambient > 0 && ambient < sun.intensity * 0.1 && rig.lighting.ambient.parent === rig.scene;
+    const pass =
+      matches / samples.length >= 0.95 &&
+      lit > 0 &&
+      blocked > 0 &&
+      depthBuffers &&
+      litByRoom &&
+      rig.scene.environment === null &&
+      stage.composer.passes[2] === rig.sunbeams &&
+      faintFill;
+    return {
+      pass,
+      samples: samples.length,
+      matches,
+      lit,
+      blocked,
+      mismatches: samples.filter((p) => p.gpuLit !== p.meshLit),
+      shadowSize: shadow.mapSize.toArray(),
+      litByRoom,
+      depthBuffers,
+      ambient,
+      faintFill,
+    };
   }
-
-  // The hologram follows the sim: after 600 sim steps of 2e5 / 60 s (23 days)
-  // every planet sprite must have moved on the table, Mercury the most.
-  function holoTest() {
-    const holo = rig.deck.hologram;
-    const prev = snapshot();
-    if (!rig.boarded) rig.board();
-    tick(performance.now());
-    const before = holo.tracked.map((b) => b.sprite.position.clone());
-    for (let i = 0; i < 600; i++) sim.step(2e5 / 60);
-    tick(performance.now());
-    const moved = holo.tracked.map((b, i) => ({ name: b.body.name, m: +f3(b.sprite.position.distanceTo(before[i])) }));
-    restore(prev);
-    const most = moved.reduce((a, b) => (b.m > a.m ? b : a), moved[0]);
-    const pass = holo.tracked.length >= 8 && moved.every((x) => x.m > 0.0002) && most.m > 0.005;
-    console.log(`HOLOTEST result=${pass ? 'PASS' : 'FAIL'} bodies=${holo.tracked.length} most=${most.name}:${most.m}m ` + moved.map((x) => `${x.name}=${x.m}`).join(' '));
-    return { pass, bodies: holo.tracked.length, most, moved };
+  async function perf(frames = 45) {
+    await ready();
+    const gl = stage.renderer.getContext(),
+      sample = new Uint8Array(4),
+      times = [];
+    for (let i = 0; i < frames + 6; i++) {
+      const start = performance.now();
+      tick(start);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, sample);
+      if (i >= 6) times.push(performance.now() - start);
+    }
+    times.sort((a, b) => a - b);
+    const mean = times.reduce((a, b) => a + b, 0) / times.length;
+    return {
+      mode: document.hidden
+        ? 'synchronous GPU-completed frames (hidden WebKit)'
+        : 'synchronous GPU-completed frames',
+      frames,
+      meanMs: +mean.toFixed(2),
+      p95Ms: +times[Math.floor(times.length * 0.95)].toFixed(2),
+      equivalentFps: +(1000 / mean).toFixed(1),
+      width: gl.drawingBufferWidth,
+      height: gl.drawingBufferHeight,
+    };
   }
-
-  return { windowTest, perf, walkTest, holoTest };
+  return { doorTest, windowTest, lightingTest, budget, perf };
 }

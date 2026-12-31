@@ -1,5 +1,7 @@
 # STARBLAZER · A Living Sol System – Complete Feature & Systems Specification
 
+> This document records the earlier production game. See [the local guide](README.md) for the playable Vesper, new fleet and destinations, and [the asset sources](tools/forge/README.md) for model dimensions and generation.
+
 > **Purpose of this document.** This is a model-facing specification of STARBLAZER as deployed at
 > https://starblazer.pages.dev (source of truth: this repository, `js/*.js` + `index.html`).
 > It describes every shipped feature, the exact tuned constants, the architecture rules and the

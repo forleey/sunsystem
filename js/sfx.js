@@ -35,6 +35,53 @@ export class Sfx {
     return s;
   }
 
+  // Three inharmonic pairs converge as the gate focuses and fall out of
+  // tune on an aborted run. Keep the tail short when the pilot turns back.
+  gate(event) {
+    try{
+      const c=this._c(),now=c.currentTime;
+      const opening=event==='enter',cancelled=event==='cancel';
+      const duration=opening?2.7:cancelled?.56:1.67;
+      const ratio=opening?1.49:cancelled?.58:.75;
+      for(const [i,note] of [53.2,107.1,279.3].entries()){
+        for(const beat of [-1,1]){
+          const wave=c.createOscillator(),gain=c.createGain();
+          const start=now+i*.043;
+          wave.type=i===0?'triangle':'sine';
+          wave.frequency.setValueAtTime(note+beat*2.76,start);
+          wave.frequency.exponentialRampToValueAtTime(note*ratio+beat*.74,start+duration);
+          this._env(gain,start,opening?.93:.055,.111/(1+i),duration);
+          wave.connect(gain).connect(this.out);
+          wave.start(start);wave.stop(start+duration+1.1);
+        }
+      }
+    }catch{}
+  }
+
+  // Port and starboard clamps seat in sequence. Release vents the line
+  // first, engagement ends with a short low resonance through the hull.
+  latch(engage) {
+    try {
+      const c=this._c(), now=c.currentTime;
+      const hiss=this._noise(.52), filter=c.createBiquadFilter(), valve=c.createGain();
+      filter.type='bandpass';
+      filter.frequency.setValueAtTime(engage?1800:430,now);
+      filter.frequency.exponentialRampToValueAtTime(engage?300:2400,now+.4);
+      this._env(valve,now,.06,engage?.08:.152,.41);
+      hiss.connect(filter).connect(valve).connect(this.out);hiss.start(now);
+      for (let j=0;j<2;j++) {
+        const when=now+(engage?.04:.22)+j*.154;
+        const piston=c.createOscillator(), gain=c.createGain();
+        piston.type='triangle';
+        piston.frequency.setValueAtTime(192-j*30,when);
+        piston.frequency.exponentialRampToValueAtTime(engage?48:82,when+.105);
+        this._env(gain,when,.004,engage?.33:.19,.36);
+        piston.connect(gain).connect(this.out);
+        piston.start(when);piston.stop(when+.43);
+      }
+    } catch {}
+  }
+
   // sharp descending zap, doubled an octave down
   laser(vol = 1) {
     if (!(vol > 0.05)) return;

@@ -6,14 +6,16 @@
 // (useless at near 1e-3 / far 2e20) z-fights everything, flickering on planets
 export function logDepth(vertexShader, fragmentShader) {
   return {
-    vertexShader: '#include <common>\n#include <logdepthbuf_pars_vertex>\n'
-      + vertexShader.replace(/\}\s*$/, '\n#include <logdepthbuf_vertex>\n}'),
-    fragmentShader: '#include <common>\n#include <logdepthbuf_pars_fragment>\n'
-      + fragmentShader.replace(/\}\s*$/, '\n#include <logdepthbuf_fragment>\n}'),
+    vertexShader:
+      '#include <common>\n#include <logdepthbuf_pars_vertex>\n' +
+      vertexShader.replace(/\}\s*$/, '\n#include <logdepthbuf_vertex>\n}'),
+    fragmentShader:
+      '#include <common>\n#include <logdepthbuf_pars_fragment>\n' +
+      fragmentShader.replace(/\}\s*$/, '\n#include <logdepthbuf_fragment>\n}'),
   };
 }
 
-export const NOISE = /* glsl */`
+export const NOISE = /* glsl */ `
 vec3 hash3(vec3 p){ p=vec3(dot(p,vec3(127.1,311.7,74.7)),dot(p,vec3(269.5,183.3,246.1)),dot(p,vec3(113.5,271.9,124.6)));
   return fract(sin(p)*43758.5453123); }
 float hash1(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453123); }
@@ -28,262 +30,392 @@ float fbm(vec3 p){ float v=0.0,a=0.5; for(int i=0;i<5;i++){ v+=a*vnoise(p); p=p*
 float ridged(vec3 p){ float v=0.0,a=0.5; for(int i=0;i<4;i++){ v+=a*(1.0-abs(2.0*vnoise(p)-1.0)); p=p*2.13+vec3(7.3); a*=0.5; } return v; }
 `;
 
-export const SKY_V = /* glsl */`
-varying vec3 vDir;
-void main(){
-  vDir = position * 1.0e-15;   // keep |vDir|^2 inside float32 range for normalize()
-  vec4 mv = modelViewMatrix * vec4(position,1.0);
-  gl_Position = projectionMatrix * mv; }
-`;
-export const SKY_F = NOISE + /* glsl */`
-varying vec3 vDir;
-uniform vec3 uGNorth, uGCenter;
-float starLayer(vec3 d, float scale, float thr, float glow){
-  vec3 p = d*scale; vec3 i=floor(p), f=fract(p);
-  vec3 h = hash3(i);
-  float lum = (h.z-thr)/(1.0-thr);
-  if(lum<=0.0) return 0.0;
-  vec3 sp = 0.2 + 0.6*h;
-  float dist = length(f-sp);
-  return pow(lum,3.0) * exp(-dist*dist*glow);
-}
-void main(){
-  vec3 d = normalize(vDir);
-  float s1 = starLayer(d,42.0,0.80,520.0)*1.5;
-  float s2 = starLayer(d,95.0,0.72,700.0)*1.1;
-  float s3 = starLayer(d,210.0,0.75,900.0)*0.8;
-  vec3 tint = mix(vec3(1.0,0.82,0.65), vec3(0.72,0.82,1.0), hash1(floor(d*137.0)));
-  vec3 stars = (s1+s2+s3) * tint;
-  float lat = dot(d, uGNorth);
-  float band = exp(-lat*lat*42.0);
-  float wisp = fbm(d*6.0)*0.6 + fbm(d*16.0)*0.4;
-  wisp = pow(max(wisp,0.0), 2.2) * 2.0;
-  float core = pow(max(dot(d,uGCenter),0.0), 5.0)*2.0 + 0.45;
-  float dust = smoothstep(0.38,0.72,fbm(d*9.0+vec3(31.4))) * band;
-  vec3 mwc = mix(vec3(0.55,0.64,0.92), vec3(1.0,0.86,0.66), min(core*0.4,1.0));
-  vec3 mw = band*(0.10+wisp)*core*(1.0-0.88*dust) * mwc * 0.30;
-  gl_FragColor = vec4(stars + mw + vec3(0.002,0.003,0.006), 1.0);
-}
-`;
-
-export const SUN_V = /* glsl */`
-varying vec3 vN; varying vec3 vP; varying vec3 vV;
-void main(){ vN = normalize(normalMatrix * normal); vP = position;
-  vec4 mv = modelViewMatrix*vec4(position,1.0); vV = -mv.xyz;
-  gl_Position = projectionMatrix*mv; }
-`;
-export const SUN_F = NOISE + /* glsl */`
-varying vec3 vN; varying vec3 vP; varying vec3 vV;
-uniform float uTime;
-void main(){
-  vec3 p = normalize(vP);
-  float t = uTime*0.013;
-  float g = ridged(p*4.0 + vec3(t, -t*0.7, t*0.4));
-  float cells = fbm(p*16.0 - vec3(t*2.0));
-  float m = g*0.85 + cells*0.65;
-  vec3 c = mix(vec3(0.95,0.28,0.02), vec3(1.0,0.58,0.10), smoothstep(0.25,0.75,m));
-  c = mix(c, vec3(1.0,0.93,0.70), smoothstep(0.72,1.15,m));
-  float limb = pow(max(dot(normalize(vN), normalize(vV)),0.0), 0.75);
-  gl_FragColor = vec4(c * (0.30+0.85*limb) * 1.05, 1.0);
-}
-`;
-
-export const CORONA_V = /* glsl */`
-varying vec2 vUv;
-void main(){ vUv = uv*2.0-1.0; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }
-`;
-export const CORONA_F = NOISE + /* glsl */`
-varying vec2 vUv;
-uniform float uTime;
-void main(){
-  float r = length(vUv);
-  float ang = atan(vUv.y, vUv.x);
-  float fl = fbm(vec3(cos(ang), sin(ang), uTime*0.05)*3.0);
-  float ray = 0.75 + 0.5*fl;
-  float a = pow(max(0.0, 1.0-r), 3.2) * ray;
-  a += pow(max(0.0,1.0-r),10.0)*1.2;
-  vec3 c = mix(vec3(1.0,0.55,0.18), vec3(1.0,0.85,0.55), a);
-  gl_FragColor = vec4(c*a*0.62, a*0.7);
-}
-`;
-
-// screen-size-locked sun glare: hot core, warm halo, faint diffraction cross
-export const GLARE_F = /* glsl */`
+export const SUN_V = /* glsl */ `
+varying vec3 vN,vP,vV;
 varying vec2 vUv;
 void main(){
-  float r = length(vUv);
-  float core = exp(-r*r*42.0)*1.7;
-  float halo = exp(-r*2.8)*0.5;
-  float spikes = (pow(max(0.0, 1.0-abs(vUv.x)), 30.0) + pow(max(0.0, 1.0-abs(vUv.y)), 30.0)) * exp(-r*2.2)*0.8;
-  float a = core + halo + spikes;
-  vec3 c = mix(vec3(1.0,0.68,0.34), vec3(1.0,0.98,0.93), clamp(core,0.0,1.0));
-  gl_FragColor = vec4(c*a, clamp(a,0.0,1.0));
+  vN=normalMatrix*normal; vP=normal; vUv=uv;
+  vec4 mv=modelViewMatrix*vec4(position,1.);
+  vV=-mv.xyz;
+  gl_Position=projectionMatrix*mv;
 }
 `;
-
-export const PLANET_V = /* glsl */`
-varying vec3 vN; varying vec3 vP; varying vec3 vWp; varying vec2 vUv;
+export const SUN_F =
+  NOISE +
+  /* glsl */ `
+varying vec3 vN,vP,vV;
+varying vec2 vUv;
+uniform sampler2D uDayMap;
+uniform float uTime,uRadiance;
 void main(){
-  vN = normalize(mat3(modelMatrix) * normal);
-  vP = position;
-  vUv = uv;
-  vWp = (modelMatrix*vec4(position,1.0)).xyz;
-  gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);
+  vec3 p=normalize(vP);
+  float t=uTime*.011;
+  float cells=fbm(p*19. + vec3(t,-t,t*.23));
+  float turbulence=ridged(p*27.+cells*1.8-t);
+  vec2 uvSun=vUv+vec2(turbulence-.5,cells-.5)*.014;
+  float flux=texture2D(uDayMap,uvSun).g;
+  float convection=smoothstep(.15,.85,flux*.91+cells*1.05+turbulence*.57-.60);
+  vec3 c=mix(vec3(.63,.026,.002),vec3(1.77,.36,.041),convection);
+  c+=vec3(1.12,.69,.27)*pow(convection,4.);
+  float limb=clamp(dot(normalize(vN),normalize(vV)),0.,1.);
+  c*=.33+.62*sqrt(limb);
+  c+=vec3(1.3,.41,.08)*exp(-limb*13.);
+  gl_FragColor=vec4(c*uRadiance,1.);
+}`;
+
+// Face the current camera in view space. No one-frame lag on a rapid turn.
+export const CORONA_V = /* glsl */ `
+varying vec2 vUv;
+void main(){
+  vUv=uv*2.-1.;
+  vec4 origin=modelViewMatrix*vec4(0.,0.,0.,1.);
+  float size=length(modelMatrix[0].xyz);
+  #ifdef GLARE
+    size=max(size*2.17,length(origin.xyz)*.131);
+  #endif
+  origin.xy+=position.xy*size;
+  gl_Position=projectionMatrix*origin;
+}`;
+export const CORONA_F =
+  NOISE +
+  /* glsl */ `
+varying vec2 vUv;
+uniform float uTime,uRadiance;
+void main(){
+  float r=length(vUv)*2.8;
+  if(r>2.8 || r<.92)discard;
+  float dist=max(0.,r-1.);
+  vec2 normal2=vUv/max(.0001,length(vUv));
+  float t=uTime*.024;
+  float loops=fbm(vec3(normal2*13.,dist*3.2+t));
+  float wisps=ridged(vec3(normal2*52.+loops*1.8,dist*.96+t));
+  float corona=pow(loops,2.)*(.22+wisps*1.6)*exp(-dist*(5.6-loops*3.23));
+  float flare=smoothstep(.45,.83,loops)*pow(wisps,2.)*exp(-dist*5.73);
+  vec3 c=vec3(1.,.30,.047)*corona+vec3(3.6,1.17,.14)*flare;
+  c+=vec3(2.1,.61,.11)*exp(-dist*38.);
+  gl_FragColor=vec4(c*uRadiance*(1.-smoothstep(2.1,2.8,r)),1.);
+}`;
+
+export const GLARE_F = /* glsl */ `
+varying vec2 vUv;
+void main(){
+  float r=length(vUv);
+  float core=exp(-r*r*149.)*3.26;
+  float needle=(exp(-abs(vUv.y)*87.)+.6*exp(-abs(vUv.x)*78.))*exp(-r*4.3);
+  float halo=exp(-r*5.)*.66;
+  vec3 c=vec3(1.,.97,.88)*core+vec3(1.,.63,.28)*halo+vec3(1.,.85,.61)*needle;
+  gl_FragColor=vec4(c*(1.-smoothstep(.7,1.,r)),1.);
+}`;
+
+export const PLANET_V = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vN,vView,vP,vLocal;
+void main(){
+  vUv=uv;
+  vN=normalize((normalMatrix*normal)*mat3(viewMatrix));
+  // In units of the equatorial radius, before perspective. Normals use
+  // the inverse transpose so that flattened gas giants light correctly.
+  vP=mat3(modelMatrix)*position/length(modelMatrix[0].xyz);
+  vLocal=normal;
+  vec4 mv=modelViewMatrix*vec4(position,1.);
+  vView=(-mv.xyz)*mat3(viewMatrix);
+  gl_Position=projectionMatrix*mv;
+}`;
+const RING_FIELD = /* glsl */ `
+uniform sampler2D uRingMap;
+uniform vec2 uRingRadii;
+uniform vec3 uPole;
+uniform float uFlatten;
+vec4 ringAt(float r){
+  float a=(r-uRingRadii.x)/(uRingRadii.y-uRingRadii.x);
+  #ifdef DUST_RINGS
+    // Narrow charcoal bands separated by almost transparent dust. Integrate
+    // each ring over the pixel footprint to avoid a flickering one-pixel line.
+    float blur=clamp(fwidth(a)*.64,.0004,.16);
+    vec4 centers=vec4(.31,.535,.727,.976);
+    vec4 w=vec4(.0018,.003,.0017,.0055);
+    vec4 lines=1.-smoothstep(max(w-blur,vec4(0.)),w+blur,abs(a-centers));
+    float grains=dot(lines,min(vec4(.83),1.62*w/blur));
+    float base=.023+.034*exp(-44.*abs(a-.81))+.047*exp(-14.*abs(a-.272));
+    vec4 s=vec4(.38,.51,.49,min(.93,grains+base));
+  #else
+    vec4 s=texture2D(uRingMap,vec2(clamp(a,0.,1.),.5));
+  #endif
+  s.a*=smoothstep(.002,.025,a)*(1.-smoothstep(.976,1.,a));
+  return s;
 }
 `;
-export const PLANET_F = NOISE + /* glsl */`
-varying vec3 vN; varying vec3 vP; varying vec3 vWp; varying vec2 vUv;
-uniform vec3 uC1,uC2,uC3,uSunDir,uCamPos;
+export const PLANET_F =
+  NOISE +
+  /* glsl */ `
+varying vec2 vUv;
+varying vec3 vN,vView,vP,vLocal;
+uniform vec3 uC1,uC2,uC3,uSunDir;
 uniform float uTime,uSeed;
-#ifdef TYPE_EARTH
-uniform sampler2D uDayMap, uNightMap, uCloudMap;
-#endif
-#ifdef TYPE_MOON
+#ifndef TYPE_DWARF
 uniform sampler2D uDayMap;
 #endif
-void main(){
-  vec3 p = normalize(vP) + vec3(uSeed*17.0);
-  vec3 n = normalize(vN);
-  vec3 sd = normalize(uSunDir);
-  vec3 vd = normalize(uCamPos - vWp);
-  float ndl = dot(n, sd);
-  float day = clamp(ndl*1.15+0.06, 0.0, 1.0);
-  vec3 col; float spec = 0.0; vec3 emis = vec3(0.0);
-
-#ifdef TYPE_GAS
-  float sw = fbm(p*3.0)*0.9;
-  float bands = fbm(vec3(p.x*0.6, p.y*7.0 + sw*1.6 + uTime*0.001, p.z*0.6));
-  float storm = smoothstep(0.62,0.85, fbm(p*5.0+vec3(8.2)));
-  col = mix(uC2c(), uC1c(), smoothstep(0.25,0.75,bands));
-  col = mix(col, uC3c(), smoothstep(0.55,0.95,bands)*0.6);
-  col = mix(col, uC3c()*1.12, storm*0.5);
-#endif
-#ifdef TYPE_ICE
-  float m = fbm(p*2.4 + vec3(0.0, uTime*0.0008, 0.0));
-  col = mix(uC2c(), uC1c(), smoothstep(0.3,0.8,m));
-  col = mix(col, uC3c(), pow(max(fbm(p*5.0),0.0),3.0)*0.8);
-#endif
-#ifdef TYPE_ROCK
-  float m = fbm(p*3.2);
-  float cr = ridged(p*7.0)*0.5;
-  col = mix(uC2c(), uC1c(), smoothstep(0.2,0.8,m));
-  col = mix(col, uC3c(), smoothstep(0.55,0.95,cr));
-#endif
-#ifdef TYPE_MOON
-  col = texture2D(uDayMap, vUv).rgb * 1.05;
-#endif
-#ifdef TYPE_VENUS
-  float m = fbm(p*2.6 + vec3(uTime*0.004,0.0,0.0));
-  float sw2 = fbm(vec3(p.x*1.4, p.y*4.0+m*2.0, p.z*1.4) - vec3(uTime*0.006));
-  col = mix(uC2c(), uC1c(), smoothstep(0.2,0.8,sw2));
-  col = mix(col, uC3c(), smoothstep(0.6,1.0,m)*0.7);
-#endif
 #ifdef TYPE_EARTH
-  vec3 albedo = texture2D(uDayMap, vUv).rgb;
-  float cl = texture2D(uCloudMap, vec2(vUv.x + uTime*8.0e-7, vUv.y)).r;
-  float ocean = smoothstep(0.03, 0.12, albedo.b - albedo.r);   // water reads blue in the day map
-  // near-flyby detail: high-frequency fbm breaks up texture blocks; fades out
-  // beyond ~3 Earth radii so the far view stays untouched (Earth r = 6371 km)
-  float nearF = 1.0 - smoothstep(3200.0, 19000.0, length(uCamPos - vWp));
-  if (nearF > 0.001) {
-    float hf = fbm(normalize(vP)*230.0 + albedo.g*4.0);
-    float hf2 = fbm(normalize(vP)*57.0);
-    albedo *= 1.0 + (hf - 0.5)*(0.30 - 0.18*ocean)*nearF + (hf2 - 0.5)*0.14*nearF;
-    cl = clamp(cl * (1.0 + (hf2 - 0.5)*0.55*nearF) + (hf - 0.5)*0.10*nearF*cl, 0.0, 1.0);
-  }
-  col = mix(albedo, vec3(1.0), cl*0.9);
-  spec = ocean * (1.0 - cl);
-  // Rayleigh-ish veil: a blue haze mutes the surface everywhere and thickens
-  // toward the limb where the view path through air is longest (day side only)
-  float grazing = 1.0 - clamp(abs(dot(n, vd)), 0.0, 1.0);
-  float haze = (0.12 + 0.78 * pow(max(grazing, 0.0), 1.8)) * day;
-  col = mix(col, vec3(0.58, 0.73, 1.0), clamp(haze, 0.0, 0.9));
-  spec *= 1.0 - haze * 0.45;
-  float night = 1.0 - smoothstep(-0.2, 0.05, ndl);
-  vec3 lights = texture2D(uNightMap, vUv).rgb;
-  emis = lights * night * (1.0 - cl*0.8) * 1.2;
+uniform sampler2D uNightMap,uCloudMap;
+#endif
+#ifdef HAS_RINGS
+` +
+  RING_FIELD +
+  /* glsl */ `
 #endif
 
-  // sd+vd -> 0 when looking sunward through the limb; normalize(0) is NaN
-  vec3 hv = sd + vd;
-  float hl = max(length(hv), 1.0e-5);
-  vec3 h = hv / hl;
-  float sp = pow(max(dot(n,h),0.0), 300.0) * spec * 0.3;   // tight sun glint, no plastic sheen
-  vec3 outc = col*day + vec3(1.0,0.95,0.85)*sp*day + emis;
-  outc += col*0.012;                       // faint ambient so night side isn't void
-  gl_FragColor = vec4(outc, 1.0);
+float luma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+vec3 terrain(vec3 n, float elevation, float strength){
+  vec3 x=dFdx(vP), y=dFdy(vP);
+  vec3 t=cross(y,n), b=cross(n,x);
+  float det=dot(x,t);
+  vec3 slope=(dFdx(elevation)*t+dFdy(elevation)*b)*sign(det)/max(abs(det),1.e-11);
+  slope*=strength;
+  return normalize(n-slope/(1.+length(slope)*2.75));
 }
-`;
-
-// helper: colors come in as uniforms; tiny macros keep code above terse
-export const PLANET_DEFS_PRE = /* glsl */`
-#define uC1c() (uC1)
-#define uC2c() (uC2)
-#define uC3c() (uC3)
-`;
-
-export const ATMO_V = /* glsl */`
-varying vec3 vN; varying vec3 vWp;
-void main(){ vN = normalize(mat3(modelMatrix)*normal);
-  vWp = (modelMatrix*vec4(position,1.0)).xyz;
-  gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }
-`;
-export const ATMO_F = /* glsl */`
-varying vec3 vN; varying vec3 vWp;
-uniform vec3 uColor,uSunDir,uCamPos;
 void main(){
-  vec3 n = normalize(vN);
-  vec3 vd = normalize(uCamPos - vWp);
-  // fast-math lets |dot| creep past 1 -> negative pow base -> NaN; bloom's
-  // downsample then smears one NaN texel into a big black square. Clamp.
-  float fres = pow(max(1.0 - abs(dot(n,vd)), 0.0), 2.5);
-  float lit = clamp(dot(n, normalize(uSunDir))*1.4+0.35, 0.0, 1.0);
-  gl_FragColor = vec4(uColor * fres * lit * 2.3, clamp(fres*lit*1.2, 0.0, 1.0));
+  vec3 n=normalize(vN),sd=normalize(uSunDir),vd=normalize(vView);
+  vec3 p=normalize(vLocal);
+  float sun=dot(n,sd), mu=clamp(dot(n,vd),0.,1.);
+  float day=smoothstep(-.085,.22,sun);
+  float edge=pow(max(0.,1.-mu),3.4);
+  vec3 color=vec3(0.),glow=vec3(0.);
+  vec2 st=vUv;
+  float t=uTime*.000014;
+  #if defined(TYPE_GAS) || defined(TYPE_ICE) || defined(TYPE_VENUS)
+    float flow=vnoise(p*vec3(26.,85.,26.)+vec3(t*17.+uSeed,0.,0.))-.5;
+    st.x+=t*(.25+sin(p.y*23.)*.14)+flow*.0025;
+    st.y+=flow*.00119;
+  #endif
+  #ifndef TYPE_DWARF
+    vec3 albedo=texture2D(uDayMap,st).rgb;
+    float lum=luma(albedo);
+  #endif
+  #ifdef TYPE_EARTH
+    float water=smoothstep(.007,.065,albedo.b-max(albedo.r,albedo.g)*.93);
+    vec2 cloudsUV=st+vec2(.024+t,.0);
+    float cloud=smoothstep(.006,.84,texture2D(uCloudMap,cloudsUV).r);
+    float shadow=texture2D(uCloudMap,cloudsUV+vec2(.0015,.001)).r;
+    vec3 earth=albedo*vec3(.73,.99,1.09);
+    earth=mix(earth,albedo*.46+uC1+.014*uC2,water*.77);
+    earth+=uC2*(1.-water)*.078;
+    earth*=1.-.61*shadow;
+    earth=mix(earth,vec3(.48,.65,.73)+uC3*.42,cloud*.94);
+    n=terrain(n,lum*.21*(1.-water)+.24*cloud,.0013);
+    vec3 halfVector=normalize(sd+vd+vec3(1.e-7));
+    float reflection=pow(clamp(dot(n,halfVector),0.,1.),86.);
+    glow+=vec3(1.,.79,.59)*reflection*day*water*(1.-cloud)*(.047+.109*shadow);
+    vec3 lamps=texture2D(uNightMap,st).rgb;
+    float light=max(0.,lamps.r-.006);
+    glow+=vec3(1.,.45,.132)*light*2.76*(1.-day)*(1.-cloud*.75);
+    glow+=vec3(.019,.10,.14)*(.2+cloud)*edge;
+    glow+=vec3(.63,.20,.061)*exp(-abs(sun)*14.)*cloud*.35;
+    color=earth;
+  #elif defined(TYPE_GAS)
+    float thread=sin(p.y*399.+flow*3.+t*93.);
+    float grain=vnoise(p*vec3(96.,410.,96.)+uSeed);
+    float pigment=mix(.86,1.03,grain)+thread*.04;
+    color=albedo*mix(vec3(1.),uC1,.29)*pigment;
+    color=mix(color,mix(uC2,uC3,smoothstep(.092,.62,lum)),.115);
+    color=mix(vec3(luma(color)),color,1.41);
+  #elif defined(TYPE_ICE)
+    float haze=smoothstep(.22,1.,abs(p.y));
+    vec3 ice=mix(uC1,uC2,smoothstep(.25,.88,p.y*.5+.5));
+    color=mix(albedo,ice,.24)*(1.-.17*haze)+.082*haze*uC3;
+    // Zonal winds curl wisps around the limb and drive longer streaks across
+    // the tilted pole. Noise is sampled on the sphere, without a longitude seam.
+    vec3 winds=p*vec3(6.,63.,6.)+vec3(t*61.,flow*.69,uSeed);
+    float shoals=vnoise(winds)*.77+.23*vnoise(winds*3.15);
+    float jets=sin(217.*p.y+4.8*shoals+2.1*flow);
+    color*=.82+.32*shoals+.058*jets;
+    color+=uC3*.156*smoothstep(.73,.91,shoals+.032*jets);
+    #ifdef STORM_EYE
+      vec3 pole=normalize(vec3(-1.,-.175,-.136));
+      vec3 side=normalize(cross(vec3(0.,1.,0.),pole));
+      vec3 axis=cross(pole,side);
+      vec2 storm=vec2(dot(p,side),dot(p,axis))*vec2(4.07,8.65);
+      float r=length(storm);
+      if(dot(p,pole)>0. && r<2.3){
+        float bend=1.5*exp(-r*r*.3)+uTime*.003;
+        vec2 swirl=mat2(cos(bend),sin(bend),-sin(bend),cos(bend))*storm;
+        float gust=vnoise(vec3(swirl*6.9,flow*.5))+.33*vnoise(vec3(swirl*18.,t*12.));
+        float edge=r+.21*(gust-.54)+.07*swirl.y;
+        float curl=exp(-4.7*abs(edge-1.1));
+        vec3 iris=color*.132+vec3(.003,.003,.009);
+        color=mix(iris,color,smoothstep(.52,1.04,edge));
+        color+=vec3(.31,.56,.82)*curl*smoothstep(.45,1.,gust+.32*swirl.y);
+      }
+      float streak=smoothstep(.69,.875,shoals+.09*jets);
+      color+=vec3(.2,.35,.62)*streak;
+    #else
+      float latitude=abs(p.y);
+      color*=.75+.16*sin(latitude*38.+shoals*.71)+.12*shoals;
+      color+=uC3*.092*exp(-130.*abs(latitude-.61+flow*.009));
+    #endif
+  #elif defined(TYPE_VENUS)
+    float f=fbm(p*6.+vec3(uSeed,0.,0.));
+    color=albedo*(.61+f*.51);
+    color=mix(color,mix(uC2,uC3,f),.19)*(.67+.28*uC1);
+  #elif defined(TYPE_DWARF)
+    float rock=fbm(p*4.+uSeed);
+    float cut=ridged(p*18.+rock*1.84);
+    float frost=smoothstep(.42,.67,rock+.31*p.y-.28*(cut-.5));
+    color=mix(uC2,mix(uC1,uC3,cut),frost)*(.64+cut*.54);
+    n=terrain(n,rock+cut*.37,.008);
+    glow+=vec3(.175,.037,.012)*smoothstep(.35,.72,cut)*pow(max(0.,1.-abs(rock-.454)*81.),2.)*(1.-frost);
+  #else
+    n=terrain(n,lum,.0051);
+    vec3 sediment=mix(uC2,uC3,smoothstep(.03,.64,lum));
+    color=mix(albedo,sediment,.17)*(.91+.24*uC1);
+    #ifdef TYPE_MOON
+      color*=vec3(.93,.985,1.06)*.86;
+    #else
+      color*=.86;
+    #endif
+  #endif
+  #if defined(TYPE_EARTH) || defined(TYPE_GAS) || defined(TYPE_ICE)
+    // Discontinuous ribbons, anchored magnetically at the high latitudes.
+    if(abs(p.y)>.72 && sun<.32){
+      float wave=sin(15.*p.x+9.*p.z+uTime*.054);
+      float aurora=abs(abs(p.y)-.903+.022*wave+.022*sin(p.z*23.-p.x*8.));
+      float curtains=vnoise(vec3(p.x*141.,p.z*182.,uTime*.077));
+      vec3 auroral=mix(vec3(.006,.39,.18),vec3(.081,.068,.43),smoothstep(.004,.071,aurora));
+      glow+=auroral*(.13+curtains*.55)*exp(-aurora*46.)*(1.-day);
+    }
+  #endif
+  float lambert=max(dot(n,sd),0.);
+  float lit=pow(lambert,.96)*1.07;
+  #ifdef HAS_RINGS
+    float height=dot(sd,uPole);
+    float hit=-dot(vP,uPole)/(abs(height)<.0001?.0001:height);
+    vec3 intersection=vP+sd*hit;
+    float cover=ringAt(length(intersection)).a;
+    lit*=1.-step(.0001,hit)*cover*.91;
+  #endif
+  vec3 indirect=vec3(.006,.011,.019)+edge*vec3(.028,.071,.104);
+  vec3 result=color*(lit*vec3(1.,.984,.952)+indirect)+glow;
+  gl_FragColor=vec4(max(result,vec3(0.)),1.);
 }
 `;
 
-export const RING_V = /* glsl */`
-varying vec2 vUv; varying vec3 vWp;
-void main(){ vUv = uv; vWp=(modelMatrix*vec4(position,1.0)).xyz;
-  gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }
-`;
-export const RING_F = NOISE + /* glsl */`
-varying vec2 vUv; varying vec3 vWp;
-uniform vec3 uSunDir; uniform float uInner,uOuter;
+export const ATMO_F = /* glsl */ `
+varying vec3 vN,vView;
+uniform vec3 uColor,uSunDir;
+uniform float uHeight;
 void main(){
-  float r = mix(uInner,uOuter,vUv.x);
-  float t = (r-uInner)/(uOuter-uInner);
-  float bands = fbm(vec3(t*26.0, 0.0, 0.0))*0.6 + fbm(vec3(t*90.0,5.0,0.0))*0.4;
-  float gap = smoothstep(0.02,0.08,abs(t-0.62));          // Cassini-ish division
-  float a = smoothstep(0.0,0.06,t)*(1.0-smoothstep(0.86,1.0,t))*(0.25+0.75*bands)*gap;
-  vec3 c = mix(vec3(0.55,0.47,0.36), vec3(0.83,0.76,0.62), bands);
-  gl_FragColor = vec4(c*1.05, a*0.92);
-}
-`;
+  vec3 n=normalize(vN),vd=normalize(vView);
+  float mu=clamp(dot(n,vd),0.,1.);
+  float impact=(1.+uHeight)*sqrt(max(0.,1.-mu*mu));
+  float altitude=(impact-1.)/uHeight;
+  float sun=dot(n,uSunDir);
+  float light=smoothstep(-.18,.72,sun);
+  float inner=exp(min(0.,altitude)*.92);
+  float outer=exp(-max(0.,altitude)*5.2);
+  float density=inner*outer;
+  float scatter=pow(max(0.,1.-mu),2.81)*.42*outer;
+  float twist=1.-smoothstep(.83,.99,altitude);
+  float twilight=exp(-abs(sun+.006)*10.5);
+  vec3 horizon=mix(uColor,vec3(.98,.30,.096),twilight*.49);
+  vec3 energy=horizon*(density*(.096+1.4*light)+scatter*(.13+.85*light));
+  energy+=vec3(.38,.51,.6)*density*density*light;
+  gl_FragColor=vec4(energy*twist,1.);
+}`;
 
-export const GALAXY_V = /* glsl */`
+export const RING_V = /* glsl */ `
+varying vec3 vP,vView;
+void main(){
+  vP=mat3(modelMatrix)*position/length(modelMatrix[0].xyz);
+  vec4 mv=modelViewMatrix*vec4(position,1.);
+  vView=-mv.xyz*mat3(viewMatrix);
+  gl_Position=projectionMatrix*mv;
+}`;
+export const RING_F =
+  RING_FIELD +
+  /* glsl */ `
+uniform vec3 uSunDir;
+uniform float uResolved;
+varying vec3 vP,vView;
+void main(){
+  vec4 grains=ringAt(length(vP));
+  if(grains.a<.005)discard;
+  vec3 viewer=normalize(vView);
+  vec3 sun=normalize(uSunDir);
+  float grazing=abs(dot(viewer,uPole));
+  float lit=abs(dot(uPole,sun));
+  float back=step(0.,dot(viewer,uPole)*dot(sun,uPole));
+  vec3 d=normalize(sun+uPole*dot(sun,uPole)*(1./uFlatten-1.));
+  float ray=max(0.,-dot(vP,d));
+  float shadow=smoothstep(.972,1.036,length(vP+ray*d));
+  vec3 dust=mix(vec3(.026,.016,.011),grains.rgb,min(1.,grains.a*2.));
+  vec3 ice=dust*(.42+.58*back)*(1.2+3.1*sqrt(lit));
+  ice+=vec3(.073,.058,.039)*(1.-grazing);
+  ice*=mix(vec3(.018,.033,.076),vec3(1.),shadow);
+  float opacity=1.-pow(max(.001,1.-grains.a),1./max(.16,grazing));
+  #ifdef DUST_RINGS
+    ice=vec3(.32,.53,.59)*(.19+.93*grains.a)*mix(.14,1.,shadow);
+  #endif
+  // Near the survey track the particles resolve into separate grains.
+  // Suppress the razor-sharp horizon of a zero-thickness billboard here.
+  opacity*=mix(1.,.24*smoothstep(.001,.039,grazing),uResolved);
+  ice=mix(ice,ice*vec3(.18,.33,.43),uResolved);
+  opacity*=smoothstep(.12,1.1,length(vView));
+  gl_FragColor=vec4(ice,opacity);
+}`;
+
+export const GALAXY_V = /* glsl */ `
 varying vec2 vUv;
 void main(){ vUv = uv*2.0-1.0; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }
 `;
-export const GALAXY_F = NOISE + /* glsl */`
+// Dust leads the blue arms, breaking through the glow of the warm disk.
+// Twisting coordinates instead of sampling atan directly avoids a seam.
+export const GALAXY_F = /* glsl */ `
 varying vec2 vUv;
-void main(){
-  float r = length(vUv);
-  if(r>1.0) discard;
-  float th = atan(vUv.y, vUv.x);
-  float phase = th - 3.6*log(r+0.05);
-  // pow() base must stay > 0: fast-math cos can dip below -1 and a negative base is NaN per spec
-  float arms = pow(max(0.5+0.5*cos(2.0*phase), 0.0) + 1.0e-5, 1.6);
-  float grain = fbm(vec3(vUv*7.0, 1.7));
-  float speck = pow(max(fbm(vec3(vUv*24.0, 4.2)), 0.0) + 1.0e-5, 2.0)*1.4;
-  float diskA = 1.0 - smoothstep(0.12, 1.0, r);
-  float bulge = exp(-r*7.0)*2.1 + exp(-r*2.6)*0.45;
-  float dust = smoothstep(0.5,0.85,fbm(vec3(vUv*9.0+2.0, phase*0.4)))* smoothstep(0.08,0.3,r);
-  float armsB = arms*diskA*(0.30+0.65*grain+speck*0.35)*smoothstep(0.05,0.35,r);
-  vec3 c = vec3(1.0,0.83,0.62)*bulge + mix(vec3(0.62,0.72,1.0),vec3(0.9,0.92,1.0),grain)*armsB;
-  c *= 1.0-0.70*dust*diskA;
-  // a faint disk floor keeps the whole smudge visible from light-years away
-  float a = clamp(bulge*1.05 + armsB*1.0 + diskA*0.07, 0.0, 1.0);
-  gl_FragColor = vec4(c*1.5, a);
+float hash2(vec2 p) {
+  vec3 h=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+  h+=dot(h,h.yzx+33.33);
+  return fract((h.x+h.y)*h.z);
 }
-`;
+float noise2(vec2 p){
+  vec2 i=floor(p),u=fract(p);
+  u=u*u*(3.-2.*u);
+  return mix(mix(hash2(i),hash2(i+vec2(1.,0.)),u.x),
+             mix(hash2(i+vec2(0.,1.)),hash2(i+vec2(1.)),u.x),u.y);
+}
+float storm(vec2 p){
+  float value=0.,amp=.52;
+  for(int j=0;j<5;j++){
+    value+=amp*noise2(p);
+    amp*=.52;
+    p=mat2(1.59,1.34,-1.34,1.59)*p+7.29;
+  }
+  return value-.515;
+}
+void main(){
+  vec2 p=vUv;
+  float r=length(p);
+  if(r>1.)discard;
+  float face=smoothstep(.025,.175,r);
+  float fade=1.-smoothstep(.48,1.,r);
+  float theta=-4.85*log(.134+r)+.35;
+  vec2 spun=mat2(cos(theta),sin(theta),-sin(theta),cos(theta))*p;
+  float filaments=storm(spun*vec2(11.,21.));
+  float clumps=storm(p*54.+filaments);
+  float grains=storm(spun*vec2(128.,62.));
+  float phase=spun.y/(r+.015)+.41*filaments+.147*clumps;
+  float arms=exp(-7.8*phase*phase);
+  float knots=clamp(.46+filaments+clumps*1.25+grains*.92,.03,1.76);
+  float d=phase+.285*sign(spun.x)+.066*grains;
+  float lane=exp(-55.*d*d)*smoothstep(-.41,.22,grains+clumps+filaments*.3);
+  float filament=abs(sin(14.1*phase+clumps*1.52+grains*2.98));
+  float dust=clamp(.062+lane+(.62*arms+.19)*smoothstep(.14,.81,filament)*smoothstep(-.25,.233,filaments-grains+.2*clumps),0.,.968);
+  float mass=smoothstep(.026,.16,r)*fade;
+  vec3 colour=vec3(2.78,1.68,.778)*exp(-r*24.)+vec3(.516,.239,.112)*exp(-r*6.6);
+  colour+=vec3(.24,.191,.226)*exp(-r*3.4)*knots;
+  vec3 ice=mix(vec3(.842,.62,.32),vec3(.184,.526,.77),smoothstep(.15,.51,r));
+  vec3 gas=mix(ice,vec3(.673,.086,.166),smoothstep(.279,.51,clumps+grains*.4));
+  float branch=exp(-35.*(d+.358)*(d+.358))*.48;
+  colour+=mass*(arms+branch)*knots*knots*gas*(.49+knots*.21);
+  colour*=max(vec3(.012),1.-dust*face*vec3(.83,.982,1.));
+  float alpha=clamp(.28+exp(-r*3.)+face*(dust*.48+arms*.58),0.,1.)*fade;
+  gl_FragColor=vec4(colour,alpha);
+}`;

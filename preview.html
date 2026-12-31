@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="de-CH">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Starblazer · Live-Vorschau</title>
+    <style>
+      @font-face {
+        font-family: Orbitron;
+        src: url(./fonts/orbitron-900.woff);
+        font-weight: 900;
+        font-display: swap;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --accent: #8dffdc;
+        --muted: #bfced0;
+      }
+      main:focus-visible {
+        outline-offset: -3px !important;
+      }
+      body {
+        margin: 0;
+        background: #03070a;
+        color: white;
+        font: 14px system-ui;
+        overflow: hidden;
+      }
+      #scene,
+      main,
+      canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      main {
+        position: fixed;
+        inset: 0;
+      }
+      main:after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, #000d, #0000 16%, #0000 73%, #010609f5 100%);
+        pointer-events: none;
+      }
+      #bar,
+      header {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        position: fixed;
+        z-index: 1;
+        left: 4vw;
+        right: 4vw;
+      }
+      header {
+        top: max(12px, 3vh);
+      }
+      h1 a {
+        color: inherit !important;
+        background: none !important;
+        padding: 0;
+        border: 0;
+      }
+      h1 {
+        font:
+          900 clamp(12px, 1.32vw, 20px) Orbitron,
+          system-ui;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        margin: 0 auto 0 0;
+      }
+      #status {
+        font:
+          600 11px/1.6 ui-monospace,
+          monospace;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+      #status:before {
+        content: '';
+        background: currentColor;
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        margin: 0 8px 1px 0;
+        border-radius: 50%;
+      }
+      #status[data-issue] {
+        color: #ffbb76;
+      }
+      button,
+      select,
+      a {
+        color: #eefafa;
+        background: #081319dd;
+        border: 1px solid #758989;
+        border-radius: 3px;
+        min-height: 43px;
+        padding: 0 14px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font: inherit;
+        text-decoration: none;
+      }
+      button:hover,
+      select:hover,
+      a:hover,
+      button[aria-pressed='true'] {
+        color: var(--accent);
+        border-color: var(--accent);
+        background-color: #0a2627;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      a:focus-visible,
+      main:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+      }
+      #bar {
+        bottom: max(15px, 4.6vh);
+        align-items: flex-end;
+        gap: 7px;
+      }
+      #label {
+        margin-right: auto;
+        max-width: 46%;
+        text-shadow: 0 2px 7px #000;
+      }
+      h2 {
+        font-size: clamp(24px, 3.7vw, 64px);
+        line-height: 1.12;
+        letter-spacing: -0.04em;
+        margin: 0;
+        font-weight: 480;
+      }
+      #meta {
+        margin: 5px 0 0;
+        color: #d2e5e5;
+        font-size: clamp(13px, 1.05vw, 17px);
+        line-height: 1.36;
+      }
+      #short-hint {
+        display: none;
+      }
+      #hint {
+        color: var(--muted);
+        position: fixed;
+        z-index: 1;
+        right: 4vw;
+        bottom: calc(max(15px, 4.6vh) + 57px);
+        font-size: 12px;
+        text-shadow: 0 1px 3px black;
+      }
+      select {
+        appearance: none;
+        display: block;
+        height: 43px;
+        border-radius: 3px;
+        padding-right: 38px;
+        background: #081319ed
+          url('data:image/svg+xml,%3Csvg viewBox=%270 0 14 9%27 xmlns=%27http://www.w3.org/2000/svg%27%3E%3Cpath d=%27M1 1l6 6 6-6%27 fill=%27none%27 stroke=%27white%27 stroke-width=%271.5%27/%3E%3C/svg%3E')
+          no-repeat right 14px center/12px;
+        max-width: 28vw;
+        min-width: min(200px, 28vw);
+      }
+      #bar svg {
+        width: 21px;
+        height: 21px;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+        pointer-events: none;
+      }
+      #prev,
+      #next {
+        width: 45px;
+        padding: 0;
+      }
+      #skip {
+        position: fixed;
+        top: -100px;
+        left: 20px;
+        z-index: 5;
+      }
+      #skip:focus {
+        top: 12px;
+      }
+      #cabin-loading,
+      #error {
+        position: fixed;
+        top: 22%;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #061119ee;
+        padding: 12px 18px;
+        z-index: 3;
+      }
+      @media (max-width: 780px), (max-height: 530px) {
+        main:after {
+          background: linear-gradient(180deg, #010509d9, transparent 25%, transparent 57%, #010609e6 92%);
+        }
+        #bar {
+          flex-wrap: wrap;
+        }
+        #label {
+          width: 100%;
+          max-width: 100%;
+          padding-bottom: 0;
+        }
+        h2 {
+          font-size: 24px;
+        }
+        #hint {
+          position: static;
+          color: #d4e2e4;
+          width: 100%;
+          margin: 0 0 5px;
+          font-size: 12px;
+        }
+        #full-hint {
+          display: none;
+        }
+        #short-hint {
+          display: inline;
+        }
+        select {
+          max-width: none;
+          min-width: 0;
+          width: 90px;
+          flex: 1;
+          padding: 0 26px 0 9px;
+          font-size: 13px;
+          background-position: right 8px center;
+          text-overflow: ellipsis;
+        }
+        header {
+          gap: 8px;
+        }
+        button,
+        a {
+          padding: 0 9px;
+        }
+        #prev,
+        #next {
+          width: 39px;
+        }
+        #status:before {
+          margin-right: 4px;
+        }
+        h1 {
+          letter-spacing: 0.08em;
+        }
+      }
+      @media (max-width: 460px) {
+        header a {
+          font-size: 12px;
+        }
+        header #enter {
+          white-space: nowrap;
+        }
+        #status {
+          letter-spacing: 0.03em;
+        }
+        #status[data-issue] {
+          position: absolute;
+          top: 50px;
+          right: 0;
+        }
+      }
+    </style>
+    <script type="importmap">
+      { "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/" } }
+    </script>
+  </head>
+  <body>
+    <a id="skip" href="#main">Zur 3D-Ansicht</a>
+    <header>
+      <h1><a href="./" aria-label="Starblazer · Hauptmenü">Starblazer</a></h1>
+      <span role="status" id="status">3D</span><a id="enter" href="./">Hier spielen</a>
+    </header>
+    <main id="main" tabindex="-1" aria-label="3D-Vorschau" aria-describedby="hint">
+      <div id="scene" role="img" aria-labelledby="place meta"></div>
+      <div id="bar">
+        <div id="label" aria-live="polite">
+          <h2 id="place">Vesper</h2>
+          <p id="meta"></p>
+        </div>
+        <div id="hint">
+          <span id="full-hint">Ziehen zum Drehen · Scrollen zum Zoomen</span>
+          <span id="short-hint">Ziehen zum Drehen · Mit zwei Fingern zoomen</span>
+        </div>
+        <button id="tour" aria-pressed="false">Rundflug</button>
+        <button id="prev" aria-label="Vorheriger Ort" aria-keyshortcuts="ArrowLeft">
+          <svg class="chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <select id="places" aria-label="Ort oder Raumschiff auswählen"></select>
+        <button id="next" aria-label="Nächster Ort" aria-keyshortcuts="ArrowRight">
+          <svg class="chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg>
+        </button>
+      </div>
+      <p role="alert" id="error" hidden></p>
+    </main>
+    <script>
+      if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) watchLocalFiles();
+
+      // Reload only after a stable save. Kept independent from the game modules
+      // so the preview can recover even from a temporary import error.
+      function watchLocalFiles() {
+        let last,
+          queue,
+          poll,
+          checking = false;
+        const loaded = new Set(['preview.html']);
+        function remember(entries) {
+          for (const e of entries)
+            if (e.name.startsWith(location.origin + '/')) {
+              const file = new URL(e.name).pathname.slice(1);
+              if (file !== '__preview.json') loaded.add(file);
+            }
+        }
+        if (typeof PerformanceObserver === 'function') {
+          const observer = new PerformanceObserver((list) => remember(list.getEntries()));
+          observer.observe({ entryTypes: ['resource'] });
+        }
+        performance.addEventListener('resourcetimingbufferfull', () => {
+          remember(performance.getEntriesByType('resource'));
+          performance.clearResourceTimings();
+        });
+        async function revision() {
+          if (checking) return;
+          checking = true;
+          clearTimeout(poll);
+          try {
+            const res = await fetch('./__preview.json', { cache: 'no-store' });
+            if (res.status === 404) {
+              document.getElementById('status').textContent = '3D';
+              return;
+            }
+            const now = await res.json();
+            remember(performance.getEntriesByType('resource'));
+            if (last && [...loaded].some((name) => last[name] !== now[name])) {
+              clearTimeout(queue);
+              queue = setTimeout(() => {
+                window.dispatchEvent(new Event('beforepreview'));
+                location.reload();
+              }, 900);
+            }
+            last = now;
+            const status = document.getElementById('status');
+            status.removeAttribute('data-issue');
+            if (status.textContent !== 'Live') status.textContent = 'Live';
+          } catch {
+            const status = document.getElementById('status');
+            status.dataset.issue = '';
+            status.textContent = 'Verbindung fehlt';
+          }
+          checking = false;
+          poll = setTimeout(revision, 1250);
+        }
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) revision();
+        });
+        revision();
+      }
+    </script>
+    <script type="module" src="./js/preview.js?v=116"></script>
+  </body>
+</html>

@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+const { WarpFX } = await import('../js/warp_effects.js').catch(() => ({}));
+assert.equal(typeof WarpFX, 'function', 'warp effect is available');
+const parent = new THREE.Group();
+const warp = new WarpFX({ parent, lengthKm: 0.032 });
+const advance = seconds => { for (let t = 0; t < seconds; t += 0.05) warp.update(0.05); };
+assert.equal(warp.state, 'idle');
+assert.equal(warp.active, false);
+warp.begin({ chargeS: 0.2, target: 'Earth' });
+assert.equal(warp.state, 'charge');
+advance(0.3);
+assert.equal(warp.state, 'entry');
+advance(2);
+assert.equal(warp.state, 'cruise');
+advance(10);
+assert.equal(warp.state, 'cruise', 'trip completion, not a visual timer, ends cruise');
+warp.end({ exitS: 0.2 });
+assert.equal(warp.state, 'exit');
+advance(1);
+assert.equal(warp.state, 'idle');
+assert.equal(warp.grp.visible, false);
+for (const delay of [0, 0.3, 3]) {
+ warp.begin({ chargeS: 0.2 }); advance(delay); warp.abort(); advance(1);
+ assert.equal(warp.state, 'idle');
+ assert.equal(warp.drive, 0);
+ assert.equal(warp.grp.visible, false);
+}
+warp.begin(); warp.end(); advance(3);
+assert.equal(warp.active, false, 'short trips also finish');
+warp.dispose();
+assert.equal(parent.children.length, 0);
+console.log('WARP PASS: lifecycle, short trips, cancellation, disposal');

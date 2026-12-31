@@ -1,73 +1,71 @@
-# STARBLAZER · A Living Sol System
+# STARBLAZER
 
-A real-scale 3D solar system in the browser, playable as the game STARBLAZER. Plain ES modules + Three.js (CDN import map), no build step.
+Fly Vesper, a 32 m survey ship, through a real-scale solar system. Explore seven stations, meet passing ships, skim Saturn's rings or follow the outbound course to Andromeda. An alien gate near Pluto offers a shortcut. Battle mode adds hostile formations and a hull damage model. The game uses native ES modules, local Three.js and WebGL 2.
 
-**Live:** https://starblazer.pages.dev (the old https://sunsystem-auk.pages.dev redirects here)
+## Play locally
 
-## Deploy
+From this folder run
 
-Cloudflare Pages is the only deploy target (GitHub hosts source only; GitHub Pages is disabled). Ship models and 8K textures are served from the Cloudflare R2 bucket `sunsystem-assets`.
-
-```bash
-rsync -a --delete --exclude '.git' --exclude 'models_src' --exclude '.wrangler' --exclude '.DS_Store' ./ /tmp/pages-deploy/
-npx wrangler pages deploy /tmp/pages-deploy --project-name starblazer --branch main --commit-dirty=true
+```sh
+python3 tools/live_preview.py
 ```
 
-## Run
-
-Any static file server, e.g.:
-
-```bash
-cd ~/Developer/personal/games/starblazer-web
-python3 -m http.server 8643
-# open http://localhost:8643
-```
-
-## What's inside
-
-- **Real scale by default**: true planetary radii, distances and J2000 orbital elements; positions evolve via N-body velocity-Verlet integration (Sun, 8 planets, Pluto, Moon), so the Gravity slider genuinely changes the dynamics.
-- **Floating origin** rendering (focus object at origin, JS doubles for world coords, log depth buffer) — stable from 300 m ship close-ups to the 2.537 Mly Andromeda run in one scene.
-- **Cutting-edge-ish visuals**: procedural GLSL shaders for the Sun (granulation + corona), every planet type (gas bands, ice, rock, Venus clouds, Earth with continents/clouds/night-side city lights/atmosphere rim), Saturn's rings, a procedural starfield + Milky Way skybox, and a procedural Andromeda spiral with a 3D star sprinkle. ACES tone mapping, Unreal bloom, FXAA.
-- **Starship** (Constitution-class silhouette, ~300 m) parked in a 20,000 km Earth orbit. Newtonian inertia; thrust via held Space at the slider-set g (default 10 g). Optional special-relativistic mode (proper-velocity integration, c-limit checkbox).
-- **Andromeda jump (J)**: flip-and-burn brachistochrone autopilot at a constant 100,000 g with full inertia — accelerates to ~500,000 c (Newtonian mode), flips, decelerates, and parks at the galaxy. Time warp auto-ramps so the 10-year trip plays out in about a minute. H flies you home.
+- [Play the game](http://127.0.0.1:8871/) or [start the live tour](http://127.0.0.1:8871/preview.html).
+- Outside the ship the tour advances every 13 seconds. The [guided walk](http://127.0.0.1:8871/preview.html?tour=on#cockpit_wide) takes the crew route from the bridge to engineering. Pick a location or press **← / →** to stop at a site. Drag or use **WASD** to rotate the camera. Scroll or use **↑ / ↓** to zoom. Aboard, **WASD** moves and **IJKL** looks around. **0** restores the initial view. Changes to loaded models, modules and maps trigger a local reload. The tour restores the camera and whether you paused it.
+- The button at the top right enters the game at the current location. Try [the upper city](http://127.0.0.1:8871/preview.html#skyline), [the smelter](http://127.0.0.1:8871/preview.html#smelter) or [the ice field](http://127.0.0.1:8871/preview.html#ice). Direct game links use the same place names, for example [the maintenance bay](http://127.0.0.1:8871/?place=berth).
+- At [Nadir](http://127.0.0.1:8871/?place=nadir) press **K** to approach the gate. Press **X** before crossing to turn back. Once through, **H** plots the long way home.
+- An ordinary static HTTP server also works. Only the local preview server supplies live updates. Set `PORT` to use another loopback port.
 
 ## Controls
 
-| Key | Action |
+| Input | Action |
 | --- | --- |
-| W/S, A/D, Q/E | pitch / yaw / roll |
-| Space (hold) | thrust at slider g (inertia) |
-| X | cut thrust / abort autopilot |
-| J | Andromeda jump @ 100,000 g |
-| H | autopilot home to Earth |
-| F | focus ship |
-| 1–9, 0 | focus Sun … Pluto |
-| drag / wheel | orbit & zoom camera |
+| N | Select a station, world or ship. Inspect it or fly there. |
+| K | Fly to the inspected object, dock for repairs, launch or traverse Nadir. |
+| Space | Thrust. Near a station, ship or ring, small jets move relative to the target. |
+| X | Cancel docking, leave formation or abort a jump. |
+| W / S, A / D, Q / E | Pitch, yaw and roll. Hold the left mouse button to steer. |
+| C, F | Orbit your ship or return to the flight camera. Drag in orbit and scroll to zoom. |
+| 1–9, 0 | Inspect the Sun through Pluto. Hold Shift to enter orbit. |
+| V | Board the ship or return to flight. |
+| WASD, mouse or IJKL, E aboard | Walk, look around and sit down or stand at the helm, crew desk or mess. All ten internal doors open automatically. |
+| J, H | Start the Andromeda jump or return to Earth. |
+| R, G, T in battle | Cycle the tracked target, fire lasers and launch a homing torpedo. |
+| M, Esc | Toggle music or return through the current view to the main menu. |
 
-Sliders: time warp (1×–10⁹×), gravity G multiplier, planet visual size (1×–500×), ship max speed (0.05–100 ×c, reached in 10 s), bloom; toggles for relativistic c-limit, orbit trails, labels.
+**Settings → Edit appearance** pauses flight while you inspect the materials, lighting and motion of a selected object. Reset a single material or copy the settings as JSON. Material edits are local to the session. Save global grading, grain and bloom with **Settings → Save look as default**. The station log is stored in the same browser origin.
 
-## Files
+## Simulation and rendering
 
-- `js/physics.js` — N-body integrator, Kepler element → state vector setup, ship + autopilot
-- `js/data.js` — constants, planetary data, formatting
-- `js/shaders.js` — all GLSL (noise, sky, sun, planets, rings, galaxy)
-- `js/scene.js` — renderer, post-processing, skybox
-- `js/bodies3d.js` — sun/planet/trail/Andromeda meshes
-- `js/ship3d.js` — starship mesh + helm input
-- `js/ui.js` — sliders, HUD, labels
-- `js/main.js` — wiring + frame loop (with hidden-tab fallback ticker)
+- Positions use kilometres in double precision. A floating origin and logarithmic depth buffer cover nearby docking hardware, planetary orbits and the Andromeda approach. The cabin uses metres with a second, coupled camera.
+- Ordinary motion uses N-body velocity Verlet integration. On the longest relativistic jumps, conic propagation advances the bodies without stepping through millions of years. The gravity and relativity options affect the dynamics. The optional visual planet scale is for inspection.
+- Ship and station models are authored with [Blender scripts](tools/forge/README.md). Moving elements own separate transforms. Shared geometry, per-instance materials, distance culling and instanced debris limit rendering costs. A procedural sky, local surface maps, ring shadows, illuminated clouds, reflective grime and emissive windows share the same HDR pipeline.
+- The [Vesper deck](docs/cabin/README.md) connects ten rooms along one passage. Five bridge windows and two side ports look into space. The station service bay has moving clamps. The sliding doors, ring altitude guard and approach corridor have local clearance logic. Local thrusters at K-7 check the swept flight path against moving ore. Flight in open space does not simulate impacts against every surface or particle.
 
-Known simplification: the Milky Way skybox stays fixed during the intergalactic trip (no parallax for the home galaxy).
+## Verification
 
-- **Ambient soundtrack**: three instrumental space tracks ("Deep Field Drift", "Dawnlight Over the Rim", "Drift Among Distant Moons") composed as note data by claude-sonnet-5 via OpenRouter and synthesized live in the browser with Web Audio (no audio files). Starts on first interaction; M toggles, panel button skips tracks.
+Run from the project root with Node.js 24.
+
+```sh
+for check in tools/*_check.mjs
+do
+  node --no-warnings --loader ./tools/three_test_loader.mjs "$check" || exit 1
+done
+```
+
+For a GPU measurement load `/?mode=free&check=flight`, `/?place=ice&check=flight` or `/?mode=battle&check=flight`. Inspect `window.__flightCheck`. The result separates submitted work, completed GPU frames with readback, and animation callback timing when visible. The drawing buffer is capped at 1920 × 1080 **pixels in total** and may have a different aspect ratio. The title requests 1× pixel density.
+
+## Packaging
+
+Serve `index.html`, `preview.html`, `flight.css`, `favicon.svg` and the relative `js/`, `fonts/`, `textures/`, `vendor/three/` and `assets/void/` paths together. Keep generated Blender files in `models_src/` outside the web bundle. The deployment target for an explicitly requested release is Cloudflare Pages. The live preview server is local development tooling.
 
 ## Credits
 
-Earth and Moon texture maps (`textures/`) by [Solar System Scope](https://www.solarsystemscope.com/textures/), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), based on NASA imagery. All other surfaces are procedural GLSL.
+The game uses [Three.js](vendor/three/LICENSE) and its bundled add-ons, including the meshopt decoder. The display face is Orbitron. Solar System Scope provides the [solar, planetary, cloud, night-side, Moon and ring maps](https://www.solarsystemscope.com/textures/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The shaders layer procedural colour, light, terrain and atmosphere over those maps.
 
-## 3D model credits
+## Historical asset credits
 
-Ship and station models are open-source assets, optimized with gltf-transform (meshopt + WebP) and served from Cloudflare R2:
+These credits document the former asset library. The playable ships, stations, service bay and cabin now come from `tools/forge/`.
 
 | In-sim | Asset | Author / Source | License |
 | --- | --- | --- | --- |
@@ -79,8 +77,5 @@ Ship and station models are open-source assets, optimized with gltf-transform (m
 | ISS | ISS (D), [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) | NASA | Public domain |
 | Lunar Gateway | Gateway Core, [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) | NASA | Public domain |
 | Shuttle Galileo | [Space Shuttle Discovery scan](https://3d.si.edu/object/3d/orbiter-space-shuttle-ov-103-discovery:d8c636ce-4ebc-11ea-b77f-2e728ce88125) | Smithsonian Institution | CC0 |
-| Ship interior props (pipes, cables, air duct, power box, spacecraft instrument, multimeter, hanging lamp, caged sconce, fluorescent lights, ceiling fan, military crate, plastic crate, ammo box, stool, generator) | [Poly Haven models](https://polyhaven.com/models) | Poly Haven contributors | CC0 |
-| Ship interior surfaces (metal_plate, blue_metal_plate, painted_metal_shutter, rubber_tiles, metal_grate_rusty) | [Poly Haven textures](https://polyhaven.com/textures) | Poly Haven contributors | CC0 |
-| Ship interior surfaces (MetalPlates015A, Metal027, DiamondPlate008C, MetalWalkway006, Metal046B) | [ambientCG](https://ambientcg.com) | Lennart Demes | CC0 |
 
-The large Star Trek-style stations (Spacedock One, Utopia Planitia, Jove Gateway, Cronos Station) remain procedural meshes. NASA/Smithsonian usage does not imply endorsement.
+NASA/Smithsonian usage does not imply endorsement.

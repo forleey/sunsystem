@@ -2,7 +2,7 @@
 // OpenRouter, see music_tracks.js); this synthesizes them with Web Audio —
 // no audio files, loops forever. The graph builder is BaseAudioContext-agnostic
 // so the whole engine can be verified with an OfflineAudioContext render.
-import { TRACKS } from './music_tracks.js?v=104';
+import { TRACKS } from './music_tracks.js?v=116';
 
 const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -197,7 +197,7 @@ export class Music {
   // ---- aux layer engine (combat + title themes) ----
   _armLayer(L) {
     this._ensureCtx();
-    this.ctx.resume();
+    if(this.enabled)this.ctx.resume();
     if (!L.gain) {
       L.gain = this.ctx.createGain();
       L.gain.gain.value = 0;
@@ -263,7 +263,7 @@ export class Music {
   setTitleActive(on) {
     this.titleActive = on;
     if (!this.ctx) return;
-    if (on) this._setLayer(this.titleL, 1);
+    if (on && this.enabled) this._setLayer(this.titleL, 1);
     else this._stopLayer(this.titleL);
   }
 

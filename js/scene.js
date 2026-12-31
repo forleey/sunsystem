@@ -7,22 +7,15 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
-import { SKY_V, SKY_F, logDepth } from './shaders.js?v=104';
+export { makeSky } from './deep_space.js?v=116';
+import { pixelRatioForBudget } from './render_budget.js?v=116';
 
 export function toRender(v, out) { return out.set(v.x, v.z, -v.y); }
 
-function eclDir(lonRad, latRad) {
-  const cl = Math.cos(latRad);
-  return new THREE.Vector3(
-    cl * Math.cos(lonRad),
-    Math.sin(latRad),                    // render Y = ecliptic Z
-    -cl * Math.sin(lonRad)               // render Z = -ecliptic Y
-  );
-}
-
 export function createStage(container) {
   const renderer = new THREE.WebGLRenderer({ antialias: false, logarithmicDepthBuffer: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  let requestedPixelRatio = Math.min(window.devicePixelRatio, 2);
+  renderer.setPixelRatio(pixelRatioForBudget(window.innerWidth, window.innerHeight, requestedPixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.43;   // baked default (main.js LOOK_DEF re-applies on load)
@@ -36,7 +29,15 @@ export function createStage(container) {
   composer.addPass(new RenderPass(scene, camera));
   // bloom radius/threshold are baked defaults tuned live in the editor; the
   // per-frame strength is driven from ui.state.bloom.
-  const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.0, 0.58, 0.87);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), .72, .64, .82);
+  // The stock kernels truncate the Gaussian near one sigma. The bright
+  // outer samples of both separable passes form a box around a point light.
+  // Bring the edge close to zero without increasing the number of samples.
+  for (const pass of bloom.separableBlurMaterials) {
+    const weights = pass.uniforms.gaussianCoefficients.value;
+    const sigma = (weights.length - .42) / 2.72;
+    for (let i = 0; i < weights.length; i++) weights[i] = Math.exp(-.5 * (i / sigma) ** 2);
+  }
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const fxaa = new ShaderPass(FXAAShader);
@@ -70,7 +71,7 @@ export function createStage(container) {
         float r2 = dot(c, c);
 
         // lens: chromatic aberration growing toward the frame edge
-        vec2 ca = c * (r2 * 0.010);
+        vec2 ca = c * (r2 * 0.0026);
         vec3 col;
         col.r = texture2D(tDiffuse, vUv + ca).r;
         col.g = texture2D(tDiffuse, vUv).g;
@@ -89,7 +90,7 @@ export function createStage(container) {
 
         // animated film grain, stronger in the shadows
         float g = hash(vUv * uRes + vec2(fract(uTime * 13.7) * 91.0, fract(uTime * 7.3) * 57.0)) - 0.5;
-        col += g * (0.045 * (1.0 - smoothstep(0.0, 0.6, lum)) + 0.012) * uGrain;
+        col += g * (0.032 * (1.0 - smoothstep(0.0, 0.6, lum)) + 0.012) * uGrain;
 
         // dither kills banding in the dark space gradients
         col += (hash(vUv * uRes * 1.71 + fract(uTime * 3.1)) - 0.5) * (2.0 / 255.0);
@@ -106,8 +107,11 @@ export function createStage(container) {
   function setSize() {
     const w = window.innerWidth, h = window.innerHeight;
     camera.aspect = w / h; camera.updateProjectionMatrix();
-    renderer.setSize(w, h); composer.setSize(w, h);
-    const pr = renderer.getPixelRatio();
+    const pr = pixelRatioForBudget(w, h, requestedPixelRatio);
+    renderer.setPixelRatio(pr);
+    renderer.setSize(w, h);
+    composer.setPixelRatio(pr);
+    composer.setSize(w, h);
     fxaa.material.uniforms.resolution.value.set(1 / (w * pr), 1 / (h * pr));
     film.material.uniforms.uRes.value.set(w * pr, h * pr);
     for (const cb of onResize) cb(w, h, pr);
@@ -116,7 +120,7 @@ export function createStage(container) {
   window.addEventListener('resize', setSize);
   // the start screen sits behind a 30-92% dark overlay, so the scene there can
   // render at 1x and save 4x the pixels through all five full-screen passes
-  function setPixelRatio(pr) { renderer.setPixelRatio(pr); setSize(); }
+  function setPixelRatio(pr) { requestedPixelRatio = pr; setSize(); }
 
   // second scene on top of the space render (ship interior): the pass goes
   // directly behind the space RenderPass, before bloom and the grade. Index 1
@@ -132,21 +136,4 @@ export function createStage(container) {
   }
 
   return { renderer, scene, camera, composer, bloom, film, setPixelRatio, insertPassAfterScene, removePass, onResize };
-}
-
-export function makeSky(scene) {
-  const DEG = Math.PI / 180;
-  const mat = new THREE.ShaderMaterial({
-    ...logDepth(SKY_V, SKY_F),
-    uniforms: {
-      uGNorth: { value: eclDir(180.02 * DEG, 29.81 * DEG) },
-      uGCenter: { value: eclDir(266.84 * DEG, -5.54 * DEG) },
-    },
-    side: THREE.BackSide, depthWrite: false,
-  });
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(6e19, 48, 32), mat);
-  sky.frustumCulled = false;
-  sky.renderOrder = -10;
-  scene.add(sky);
-  return sky;
 }

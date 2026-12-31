@@ -4,327 +4,99 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>STARBLAZER · A Living Sol System</title>
-<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=104">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=116">
 <meta name="theme-color" content="#02040a">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
-<style>
-  :root{
-    --glass: rgba(10,14,22,.72);
-    --line: rgba(120,200,255,.18);
-    --acc: #6ad1ff;
-    --acc2:#ffb35c;
-    --txt: #cfe3f5;
-    --dim: #7d93a8;
-  }
-  *{box-sizing:border-box; margin:0; padding:0;}
-  html,body{height:100%; overflow:hidden; background:#000;}
-  body{font:13px/1.45 "SF Mono", ui-monospace, Menlo, monospace; color:var(--txt);}
-  canvas{display:block;}
-  #app{position:fixed; inset:0;}
-
-  .panel{
-    position:fixed; backdrop-filter: blur(14px) saturate(1.3);
-    background:var(--glass); border:1px solid var(--line);
-    border-radius:12px; padding:14px 16px; z-index:10;
-    box-shadow:0 8px 40px rgba(0,0,0,.5);
-  }
-  #settings{top:14px; right:14px; width:300px; max-height:calc(100% - 28px); overflow:auto;}
-  #settings.closed{width:auto;}
-
-  /* fold-up panel headers: title left, state icon right, whole line clickable
-     (collapsed: the entire chip is the button). Height animates via the
-     grid-rows trick, the width via a JS FLIP tween. */
-  .panel h1{font-size:12px; letter-spacing:.18em; color:var(--acc); text-transform:uppercase;
-    display:flex; align-items:baseline; justify-content:space-between; gap:26px;
-    margin-bottom:12px; cursor:pointer; user-select:none; white-space:nowrap;
-    transition:margin-bottom .28s ease;}
-  .panel h1 .tgl{color:var(--dim); letter-spacing:.05em; font-size:11px;}
-  .panel h1:hover .tgl, .panel.closed:hover .tgl{color:var(--acc);}
-  .panel.closed{cursor:pointer;}
-  .panel.closed h1{margin-bottom:0;}
-  .fold{display:grid; grid-template-rows:1fr; opacity:1;
-    transition:grid-template-rows .28s ease, opacity .2s ease .08s;}
-  .fold > .foldin{overflow:hidden; min-height:0;}
-  .panel.closed .fold{grid-template-rows:0fr; opacity:0;
-    transition:grid-template-rows .28s ease, opacity .16s ease;}
-  .row{margin:9px 0;}
-  .row label{display:flex; justify-content:space-between; color:var(--dim); margin-bottom:3px;}
-  .row label b{color:var(--txt); font-weight:500;}
-  input[type=range]{width:100%; appearance:none; height:3px; border-radius:2px; background:#27374a; outline:none;}
-  input[type=range]::-webkit-slider-thumb{appearance:none; width:13px; height:13px; border-radius:50%;
-    background:var(--acc); border:2px solid #0b1622; box-shadow:0 0 8px rgba(106,209,255,.7); cursor:pointer;}
-  .chk{display:flex; align-items:center; gap:8px; margin:7px 0; color:var(--dim); cursor:pointer;}
-  .chk input{accent-color:var(--acc);}
-  .btnrow{display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;}
-  button,select{
-    background:rgba(106,209,255,.08); color:var(--txt); border:1px solid var(--line);
-    border-radius:7px; padding:6px 10px; font:inherit; cursor:pointer; flex:1;
-  }
-  button:hover{background:rgba(106,209,255,.2); border-color:var(--acc);}
-  button.warn{border-color:rgba(255,179,92,.4); color:var(--acc2);}
-  select{width:100%;}
-  hr{border:none; border-top:1px solid var(--line); margin:12px 0;}
-
-  #hud{left:14px; bottom:14px; pointer-events:none; padding:10px 16px;}
-  #hud .v{color:var(--acc);}
-  #hud .w{color:var(--acc2);}
-  #hudrow{display:flex; align-items:baseline; gap:20px; white-space:nowrap;}
-  #hudrow em{font-style:normal; color:var(--dim); margin-right:7px;}
-  #ap{margin-top:6px; color:var(--acc2); display:none;}
-  #ap .bar{height:4px; background:#27374a; border-radius:2px; margin-top:4px; overflow:hidden;}
-  #ap .bar i{display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--acc),var(--acc2));}
-
-  #help{left:14px; top:14px; max-width:330px;}
-  #help td{padding:1px 10px 1px 0; color:var(--dim);}
-  #help td:first-child{color:var(--txt);}
-
-  #labels{position:fixed; inset:0; overflow:hidden; pointer-events:none; z-index:5;}
-  .lbl{position:absolute; transform:translate(-50%,-130%); color:var(--txt); pointer-events:auto; cursor:pointer;
-    font-size:11px; letter-spacing:.08em; text-shadow:0 0 6px #000,0 0 3px #000; opacity:.85; user-select:none;}
-  .lbl::after{content:""; display:block; width:5px; height:5px; border:1px solid var(--acc);
-    border-radius:50%; margin:3px auto 0; opacity:.7;}
-  .lbl:hover{color:var(--acc);}
-  .lbl.ship{color:var(--acc2);}
-  .lbl.ship::after{border-color:var(--acc2);}
-  .lbl.station{color:#b9e5a8; font-size:10px;}
-  .lbl.station::after{border-color:#b9e5a8; border-radius:1px;}
-
-  #toast{position:fixed; top:18px; left:50%; transform:translateX(-50%); background:var(--glass);
-    border:1px solid var(--line); border-radius:9px; padding:9px 18px; color:var(--acc2);
-    opacity:0; transition:opacity .4s; z-index:20; pointer-events:none; backdrop-filter:blur(10px);}
-
-  /* flight reticle: the ship's nose direction projected onto the screen */
-  #reticle{position:fixed; width:22px; height:22px; margin:-11px 0 0 -11px;
-    pointer-events:none; z-index:6; display:none; opacity:.55;}
-  #reticle i{position:absolute; background:var(--acc); box-shadow:0 0 3px rgba(0,0,0,.9);}
-  #reticle .h{height:1px; width:6px; top:50%;}
-  #reticle .l{left:0;} #reticle .r{right:0;}
-  #reticle .v{width:1px; height:6px; left:50%;}
-  #reticle .t{top:0;} #reticle .b{bottom:0;}
-  #reticle.hot{opacity:.95;}
-  #reticle.hot i{background:#ff5a4c;}
-
-  /* conflict mode: radar scope, target-lock box, damage flash, foe labels */
-  #radar{position:fixed; right:14px; bottom:14px; width:172px; height:172px; z-index:9;
-    border-radius:50%; background:var(--glass); border:1px solid var(--line);
-    backdrop-filter:blur(14px) saturate(1.3); box-shadow:0 8px 40px rgba(0,0,0,.5);
-    display:none; pointer-events:none;}
-  #radar canvas{width:100%; height:100%;}
-  body.combat #radar{display:block;}
-  #tgt{position:fixed; width:36px; height:36px; margin:-18px 0 0 -18px; display:none;
-    border:1px solid rgba(255,90,76,.95); box-shadow:0 0 9px rgba(255,60,40,.35);
-    z-index:6; pointer-events:none;}
-  #tgt small{position:absolute; top:38px; left:50%; transform:translateX(-50%); white-space:nowrap;
-    color:#ff8f85; font-size:10px; letter-spacing:.06em; text-shadow:0 0 5px #000;}
-  #dmg{position:fixed; inset:0; z-index:15; opacity:0; pointer-events:none;
-    background:radial-gradient(ellipse at center, transparent 45%, rgba(255,40,18,.6) 100%);}
-  .lbl.foe{color:#ff7a6e;}
-  .lbl.foe::after{border-color:#ff7a6e; border-radius:1px;}
-  #hudrow .combat-only{display:none;}
-  body.combat #hudrow .combat-only{display:inline;}
-
-  /* editor mode: discreet toggle chip (bottom center) + live parameter panel */
-  #editorToggle{position:fixed; left:50%; transform:translateX(-50%); bottom:14px; z-index:12;
-    padding:6px 14px; font-size:10px; letter-spacing:.2em; text-transform:uppercase; color:var(--dim);
-    cursor:pointer; user-select:none;}
-  #editorToggle:hover{color:var(--acc); border-color:var(--acc);}
-  body.editor #editorToggle{color:var(--acc); border-color:var(--acc);}
-  body.title #editorToggle{display:none;}
-  #editor{left:14px; bottom:56px; width:316px; max-height:calc(100% - 150px); overflow:auto; z-index:12; display:none;}
-  body.editor #editor{display:block;}
-  #editor h1{font-size:12px; letter-spacing:.18em; color:var(--acc); text-transform:uppercase; margin-bottom:6px;}
-  #editor .ed-sec{color:var(--acc2); font-size:10px; letter-spacing:.16em; text-transform:uppercase;
-    margin:13px 0 5px; border-top:1px solid var(--line); padding-top:9px;}
-  #editor .ed-row{margin:7px 0;}
-  #editor .ed-row label{display:flex; justify-content:space-between; color:var(--dim); font-size:11px; margin-bottom:2px;}
-  #editor .ed-row label b{color:var(--txt); font-weight:500;}
-  #editor input[type=color]{width:100%; height:22px; padding:0; border:1px solid var(--line);
-    background:none; border-radius:5px; cursor:pointer;}
-  #editor .ed-hint{color:var(--dim); font-size:10px; margin:2px 0 8px; line-height:1.5;}
-  #editor textarea{width:100%; height:112px; background:#0a0f18; color:var(--txt); border:1px solid var(--line);
-    border-radius:7px; font:11px/1.45 "SF Mono", monospace; padding:7px; resize:vertical; margin-top:4px;}
-
-  /* start screen: STARBLAZER logo + mode select over the live 3D system */
-  #title{position:fixed; inset:0; z-index:30; display:flex; align-items:center; justify-content:center;
-    background:radial-gradient(ellipse at 50% 42%, rgba(4,8,16,.30) 0%, rgba(2,4,10,.78) 72%, rgba(1,2,6,.92) 100%);}
-  body:not(.title) #title{display:none;}
-  body.title :is(.panel,#hud,#labels,#reticle,#tgt,#radar,#toast){display:none !important;}
-  /* boarded (ship interior): the helm UI belongs to the exterior view */
-  body.boarded :is(.panel,#hud,#labels,#reticle,#tgt,#radar,#editorToggle){display:none !important;}
-  /* the one line of UI inside: controls, or the E prompt when something is in reach */
-  #hint{display:none; position:fixed; left:50%; bottom:26px; transform:translateX(-50%); z-index:5;
-    font-family:'Orbitron','SF Mono',ui-monospace,monospace; font-weight:500; font-size:11px;
-    letter-spacing:.2em; text-transform:uppercase; color:var(--dim); padding:9px 18px; border-radius:999px;
-    background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(14px) saturate(1.3);
-    white-space:nowrap; pointer-events:none; transition:color .18s ease, border-color .18s ease;}
-  body.boarded #hint{display:block;}
-  #hint.prompt{color:var(--acc); border-color:var(--acc);}
-  #titleInner{text-align:center; transform:translateY(-4vh); padding:0 20px;}
-  /* game logo: elaborate inline-SVG chrome wordmark (markup in #title).
-     No CSS filter on the SVG: WebKit renders filters on inline SVG in software,
-     and animating one re-blurred the whole 2000px wordmark every frame (11 fps
-     on the start screen, 02.09.2026). The pulse is a gradient layer behind it
-     that only animates opacity, which stays on the compositor. */
-  #logoWrap{position:relative; width:clamp(400px, 84vw, 1000px); margin:0 auto;
-    animation:logoIn 1s cubic-bezier(.16,.9,.24,1) both;}
-  #logoWrap::before{content:""; position:absolute; inset:-12% -6%; z-index:0; pointer-events:none;
-    background:radial-gradient(ellipse at 50% 55%, rgba(106,209,255,.34) 0%, rgba(106,209,255,.10) 42%, rgba(106,209,255,0) 70%);
-    opacity:.35; animation:logoGlow 4.6s ease-in-out 1.7s infinite;}
-  #logo{position:relative; z-index:1; display:block; width:100%; height:auto;}
-  /* the sweep: a masked HTML layer over the SVG (mask set by js/shine.js), the
-     band inside moves by transform only. Same path as the old SMIL rect:
-     360 of 1200 units wide, from x=-460 to x=1200 in 4.6 s, then a 3.2 s rest. */
-  #shine{position:absolute; inset:0; z-index:2; pointer-events:none; overflow:hidden; display:none;
-    -webkit-mask-size:100% 100%; mask-size:100% 100%; -webkit-mask-repeat:no-repeat; mask-repeat:no-repeat;}
-  #shine.ready{display:block;}
-  #shine i{position:absolute; top:0; bottom:0; left:0; width:30%; will-change:transform;
-    background:linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0) 46%, rgba(255,255,255,.95) 50%, rgba(255,255,255,0) 54%, rgba(255,255,255,0) 100%);
-    transform:translateX(-128%); animation:shineSweep 7.8s linear 1.5s infinite;}
-  @keyframes shineSweep{ 0%{transform:translateX(-128%)} 59%{transform:translateX(333%)} 100%{transform:translateX(333%)} }
-  @keyframes logoIn{ from{opacity:0; transform:translateY(18px) scale(.93);} to{opacity:1; transform:none;} }
-  @keyframes logoGlow{ 0%,100%{opacity:.35} 50%{opacity:1} }
-  #tagline{font-family:'Orbitron','SF Mono',ui-monospace,monospace; font-weight:500;
-    color:var(--dim); letter-spacing:.52em; margin-right:-.52em; text-transform:uppercase;
-    font-size:clamp(10px, 1.1vw, 13px); margin-top:14px; margin-bottom:56px;
-    opacity:0; animation:fadeUp .9s ease .95s forwards;}
-  #modes{display:flex; gap:18px; justify-content:center; flex-wrap:wrap;
-    opacity:0; animation:fadeUp .9s ease 1.25s forwards;}
-  @keyframes fadeUp{from{opacity:0; transform:translateY(14px);} to{opacity:1; transform:none;}}
-  .mode{flex:0 0 auto; min-width:230px; text-align:center; padding:17px 38px; border-radius:12px;
-    cursor:pointer; background:var(--glass); border:1px solid var(--line);
-    backdrop-filter:blur(14px) saturate(1.3);
-    transition:transform .18s ease, border-color .18s ease, background .18s ease, box-shadow .18s ease;}
-  .mode b{display:block; font-family:'Orbitron','SF Mono',ui-monospace,monospace; font-weight:700;
-    font-size:15px; letter-spacing:.24em; margin-right:-.24em; text-transform:uppercase; color:var(--acc);}
-  .mode:hover{transform:translateY(-3px); border-color:var(--acc);
-    background:rgba(106,209,255,.10); box-shadow:0 0 24px rgba(106,209,255,.18);}
-  .mode.battle b{color:var(--acc2);}
-  .mode.explore b{color:#ffd9a3;}
-  .mode.explore:hover{border-color:#ffd9a3; background:rgba(255,217,163,.08);
-    box-shadow:0 0 24px rgba(255,217,163,.14);}
-  .mode.battle:hover{border-color:var(--acc2); background:rgba(255,179,92,.10);
-    box-shadow:0 0 24px rgba(255,179,92,.16);}
-  /* quiet options row under the mode select: music off, remembered per browser */
-  #titleOpts{display:flex; gap:10px; justify-content:center; margin-top:26px;
-    opacity:0; animation:fadeUp .9s ease 1.4s forwards;}
-  .titleopt{flex:0 0 auto; font-family:'Orbitron','SF Mono',ui-monospace,monospace; font-weight:500;
-    font-size:10px; letter-spacing:.2em; margin-right:-.2em; text-transform:uppercase;
-    color:var(--acc); padding:8px 17px; border-radius:999px; cursor:pointer;
-    background:rgba(106,209,255,.07); border:1px solid var(--line);
-    transition:color .18s ease, border-color .18s ease, background .18s ease;}
-  .titleopt:hover{border-color:var(--acc); background:rgba(106,209,255,.13);}
-  .titleopt.off{color:#55697f; background:transparent;}
-  .titleopt.off:hover{color:#8ba3ba; border-color:#33455c; background:rgba(255,255,255,.04);}
-  #titleHint{margin-top:36px; color:#55697f; font-size:11px; letter-spacing:.14em;
-    opacity:0; animation:fadeUp .9s ease 1.55s forwards;}
-  /* shown only while the browser blocks audio autoplay (pre-gesture) */
-  #sndHint{margin-top:10px; color:#7f96ad; font-size:11px; letter-spacing:.14em;
-    animation:sndPulse 2.2s ease-in-out infinite;}
-  @keyframes sndPulse{0%,100%{opacity:.35}50%{opacity:.95}}
-</style>
+<link rel="preload" as="font" type="font/woff" href="./fonts/orbitron-900.woff" crossorigin>
+<link rel="stylesheet" href="./flight.css?v=116">
 <script>/* heddle-design, dev only */if(["localhost","127.0.0.1"].includes(location.hostname)){var h=document.createElement("script");h.src="http://127.0.0.1:1443/heddle-design.js";document.head.appendChild(h)}</script>
 </head>
-<body>
-<div id="app"></div>
-<div id="labels"></div>
-<div id="reticle"><i class="h l"></i><i class="h r"></i><i class="v t"></i><i class="v b"></i></div>
-<div id="tgt"><small></small></div>
-<div id="dmg"></div>
-<div id="radar"><canvas id="radarCv" width="344" height="344"></canvas></div>
-
-<div id="editorToggle" class="panel">Editor</div>
-<div id="editor" class="panel">
-  <h1>Editor <span style="float:right;color:var(--dim);cursor:pointer" id="edClose">[x]</span></h1>
-  <div class="ed-hint">Click any label in the scene to inspect &amp; tweak it. Values update live &ndash; read them off and pass them to me.</div>
-  <div id="edBody"></div>
-</div>
-
+<body class="title">
+<a class="skip" href="#main">Skip to game</a>
+<main id="main" tabindex="-1">
+<h1 class="sr-only">Starblazer</h1>
+<div id="app" aria-label="Space flight" role="img"></div>
+<noscript>Enable JavaScript to fly Starblazer.</noscript>
 <div id="title">
   <div id="titleInner">
-    <div id="logoWrap">
-    <svg id="logo" viewBox="0 0 1200 260" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Starblazer">
-      <defs>
-        <style>.wm{font-family:'Orbitron','SF Mono',sans-serif; font-weight:900; font-size:132px; letter-spacing:4px;}</style>
-        <linearGradient id="lgChrome" gradientUnits="userSpaceOnUse" x1="0" y1="56" x2="0" y2="212">
-          <stop offset="0" stop-color="#f6fcff"/><stop offset=".30" stop-color="#bfe6ff"/>
-          <stop offset=".52" stop-color="#5aa6de"/><stop offset=".64" stop-color="#215f8d"/>
-          <stop offset=".82" stop-color="#17507a"/><stop offset="1" stop-color="#0b3556"/>
-        </linearGradient>
-        <linearGradient id="lgSteel" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#1a415d"/><stop offset="1" stop-color="#05101a"/>
-        </linearGradient>
-        <linearGradient id="lgHi" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#ffffff" stop-opacity=".85"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-        </linearGradient>
-        <linearGradient id="lgStreak" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stop-color="#6ad1ff" stop-opacity="0"/><stop offset=".5" stop-color="#8fe0ff" stop-opacity=".9"/>
-          <stop offset="1" stop-color="#6ad1ff" stop-opacity="0"/>
-        </linearGradient>
-        <text id="lgWm" class="wm" x="600" y="184" text-anchor="middle">STARBLAZER</text>
-        <clipPath id="lgClip"><use href="#lgWm"/></clipPath>
-      </defs>
-      <g transform="translate(600,132) skewX(-7) translate(-600,-132)">
-        <!-- speed streak -->
-        <polygon points="80,214 1120,166 1120,175 80,223" fill="url(#lgStreak)" opacity=".6"/>
-        <circle cx="1120" cy="170" r="6" fill="#d5f1ff"/><circle cx="1120" cy="170" r="12" fill="#6ad1ff" opacity=".35"/>
-        <!-- 3D extrusion: stacked offset copies -->
-        <g fill="url(#lgSteel)">
-          <use href="#lgWm" transform="translate(1.4,3.6)"/><use href="#lgWm" transform="translate(2.8,7.2)"/>
-          <use href="#lgWm" transform="translate(4.2,10.8)"/><use href="#lgWm" transform="translate(5.6,14.4)"/>
-          <use href="#lgWm" transform="translate(7,18)"/><use href="#lgWm" transform="translate(8.4,21.6)"/>
-          <use href="#lgWm" transform="translate(9.8,25.2)"/><use href="#lgWm" transform="translate(11.2,28.8)"/>
+    <div class="wordmark" aria-hidden="true">
+      <svg viewBox="0 0 1200 260" fill="currentColor">
+        <g transform="translate(600,132) skewX(-7) translate(-600,-132)">
+         <text x="600" y="184" text-anchor="middle" font-family="Orbitron,system-ui" font-size="132" font-weight="900" letter-spacing="4">STARBLAZER</text>
         </g>
-        <!-- face -->
-        <use href="#lgWm" fill="url(#lgChrome)"/>
-        <!-- top spec highlight, clipped to the glyphs -->
-        <g clip-path="url(#lgClip)"><rect x="0" y="54" width="1200" height="66" fill="url(#lgHi)" opacity=".55"/></g>
-        <!-- sparkles -->
-        <path d="M1030,66 l2.4,7 7,2.4 -7,2.4 -2.4,7 -2.4,-7 -7,-2.4 7,-2.4 Z" fill="#eaf7ff"/>
-        <path d="M1088,44 l1.7,5 5,1.7 -5,1.7 -1.7,5 -1.7,-5 -5,-1.7 5,-1.7 Z" fill="#cdeeff"/>
-        <path d="M150,64 l1.5,4.4 4.4,1.5 -4.4,1.5 -1.5,4.4 -1.5,-4.4 -4.4,-1.5 4.4,-1.5 Z" fill="#dff2ff"/>
-      </g>
-    </svg>
-    <div id="shine" aria-hidden="true"><i></i></div>
+      </svg>
+      <div id="shine"><i></i></div>
     </div>
-    <p id="tagline">A living Sol system</p>
-    <div id="modes">
-      <button class="mode" id="m-free"><b>Free Mode</b></button>
-      <button class="mode battle" id="m-battle"><b>Battle Mode</b></button>
-      <button class="mode explore" id="m-explore"><b>Explore Ship</b></button>
-    </div>
-    <div id="titleOpts">
-      <button class="titleopt" id="m-music">&#9834; Music On</button>
-    </div>
-    <p id="titleHint">Space thrust &nbsp;·&nbsp; hold LMB steer &nbsp;·&nbsp; Esc back to this screen &nbsp;·&nbsp; M music</p>
-    <p id="sndHint" style="display:none">&#9834; click anywhere for sound</p>
+    <nav id="modes" aria-label="Game modes">
+      <button class="mode" id="m-free">
+        <svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="10"/><ellipse cx="17" cy="17" rx="16.5" ry="5" transform="rotate(-29 17 17)"/><circle class="fill" cx="28" cy="7" r="2"/></svg>
+        <span>Free flight</span>
+      </button>
+      <button class="mode" id="m-battle">
+        <svg viewBox="0 0 34 34" aria-hidden="true"><path d="M4 11V5h6m14 0h6v6m0 12v6h-6M10 29H4v-6M8 20l9-13 9 13-9-3Z"/><path d="m12 22 5 4 5-4"/></svg>
+        <span>Battle mode</span>
+      </button>
+      <button class="mode" id="m-explore">
+        <svg viewBox="0 0 34 34" aria-hidden="true"><path d="M5 26V12l7-7h10l7 7v14H5ZM10 26V14l4-4h6l4 4v12M17 11v15M2 29h30"/><circle class="fill" cx="17" cy="19" r="2"/></svg>
+        <span>Explore ship</span>
+      </button>
+    </nav>
+  </div>
+  <div id="titleOpts">
+    <button id="m-music" aria-pressed="true"><svg class="command-icon music-levels" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9v6m6-11v16m6-13v10m6-7v4"/></svg><svg class="command-icon music-muted" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h18"/></svg><span>Music on</span></button>
+    <span id="sndHint" hidden>Click for sound</span>
+    <a href="./preview.html" id="view-tour">3D tour <svg class="command-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
   </div>
 </div>
 
+<section id="flight" aria-label="Flight deck">
+  <button id="b-nav" class="instrument" aria-haspopup="dialog" aria-keyshortcuts="N">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16 6-2 8-6 4 2-8Z"/></svg>
+    Navigation <kbd>N</kbd>
+  </button>
+  <div id="destination" hidden>
+    <div><span id="location"></span><small id="location-detail"></small></div>
+    <button id="b-action" class="instrument" hidden></button>
+    <button id="b-depart" class="instrument" aria-keyshortcuts="X" hidden>Depart <kbd>X</kbd></button>
+    <button id="b-back" class="instrument" hidden>Fly <kbd>F</kbd></button>
+  </div>
+  <div id="b-tools">
+    <button class="instrument" id="b-inspect" aria-pressed="false" aria-keyshortcuts="C">Orbit camera <kbd>C</kbd></button>
+    <button class="instrument" id="quick-board" aria-keyshortcuts="V">Board <kbd>V</kbd></button>
+  </div>
+  <div id="armament" role="group" aria-label="Weapons">
+    <button class="instrument" id="b-lock" aria-keyshortcuts="R" aria-label="Target R · cycle target lock">Target <kbd>R</kbd></button>
+    <button class="instrument" id="b-laser" aria-keyshortcuts="G" aria-label="Lasers G · hold to fire">Lasers <kbd>G</kbd></button>
+    <button class="instrument" id="b-torp" aria-keyshortcuts="T" aria-label="Torpedo T · fire at locked target">Torpedo <kbd>T</kbd></button>
+  </div>
+  <div id="labels"></div>
+  <div id="bearing" hidden aria-hidden="true"></div>
+  <div id="reticle" aria-hidden="true"><i class="h l"></i><i class="h r"></i><i class="v t"></i><i class="v b"></i></div>
+  <div id="tgt"><small></small></div>
+  <div id="dmg"></div>
+  <div id="radar"><canvas id="radarCv" width="344" height="344" aria-label="Nearby ships and target direction"></canvas></div>
 <div id="settings" class="panel closed">
-  <h1 id="settingsHead">Physics & View <span class="tgl" id="collapse">[+]</span></h1>
-  <div id="settingsBody" class="fold"><div class="foldin">
-    <div class="row"><label>Time warp <b id="v-warp">1×</b></label>
+  <h2><button id="settingsHead" class="instrument" aria-controls="settingsBody" aria-expanded="false">Settings<svg class="disclosure-mark" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button></h2>
+  <div id="settingsBody" class="fold" hidden><div class="foldin">
+    <div class="row"><label for="s-warp">Time warp <b id="v-warp">1×</b></label>
       <input type="range" id="s-warp" min="0" max="9" step="0.01" value="0"></div>
-    <div class="row"><label>Gravity G <b id="v-g">1.00×</b></label>
+    <div class="row"><label for="s-g">Gravity <b id="v-g">1.00×</b></label>
       <input type="range" id="s-g" min="0" max="3" step="0.01" value="1"></div>
-    <div class="row"><label>Planet size <b id="v-psize">1× (real)</b></label>
+    <div class="row"><label for="s-psize">Distant planets <b id="v-psize">1× (real)</b></label>
       <input type="range" id="s-psize" min="0" max="2.7" step="0.01" value="0"></div>
-    <div class="row"><label>Max speed (1 G = c) <b id="v-shipg">0.05 G</b></label>
+    <div class="row"><label for="s-shipg">Cruise limit <b id="v-shipg">0.05 c</b></label>
       <input type="range" id="s-shipg" min="-1.5" max="2" step="0.01" value="-1.301"></div>
-    <div class="row"><label>Bloom <b id="v-bloom">0.06</b></label>
-      <input type="range" id="s-bloom" min="0" max="2.5" step="0.01" value="0.06"></div>
-    <div class="row"><label>Exposure <b id="v-exposure">1.43</b></label>
-      <input type="range" id="s-exposure" min="0.5" max="2" step="0.01" value="1.43"></div>
-    <div class="row"><label>Contrast <b id="v-contrast">1.08</b></label>
-      <input type="range" id="s-contrast" min="0.9" max="1.35" step="0.005" value="1.075"></div>
-    <div class="row"><label>Saturation <b id="v-sat">1.07</b></label>
-      <input type="range" id="s-sat" min="0.4" max="1.6" step="0.01" value="1.07"></div>
-    <div class="row"><label>Film grain <b id="v-grain">1.00</b></label>
-      <input type="range" id="s-grain" min="0" max="2.5" step="0.05" value="1"></div>
-    <div class="row"><label>Vignette <b id="v-vig">1.00</b></label>
-      <input type="range" id="s-vig" min="0" max="2" step="0.05" value="1"></div>
+    <div class="row"><label for="s-bloom">Bloom <b id="v-bloom">0.72</b></label>
+      <input type="range" id="s-bloom" min="0" max="2.5" step="0.01" value="0.72"></div>
+    <div class="row"><label for="s-exposure">Exposure <b id="v-exposure">1.18</b></label>
+      <input type="range" id="s-exposure" min="0.5" max="2" step="0.01" value="1.18"></div>
+    <div class="row"><label for="s-contrast">Contrast <b id="v-contrast">1.11</b></label>
+      <input type="range" id="s-contrast" min="0.9" max="1.35" step="0.005" value="1.11"></div>
+    <div class="row"><label for="s-sat">Saturation <b id="v-sat">1.06</b></label>
+      <input type="range" id="s-sat" min="0.4" max="1.6" step="0.01" value="1.06"></div>
+    <div class="row"><label for="s-grain">Film grain <b id="v-grain">0.53</b></label>
+      <input type="range" id="s-grain" min="0" max="2.5" step="0.01" value="0.53"></div>
+    <div class="row"><label for="s-vig">Vignette <b id="v-vig">1.35</b></label>
+      <input type="range" id="s-vig" min="0" max="2" step="0.05" value="1.35"></div>
     <label class="chk"><input type="checkbox" id="c-rel"> Relativistic limit (c)</label>
     <label class="chk"><input type="checkbox" id="c-trails" checked> Orbit trails</label>
     <label class="chk"><input type="checkbox" id="c-labels" checked> Labels</label>
@@ -334,31 +106,35 @@
       <button id="b-resetlook">Reset look</button>
     </div>
     <hr>
-    <div class="row"><label>Music <b id="v-track">off</b></label>
+    <div class="row"><div>Music <b id="v-track">off</b></div>
       <div class="btnrow" style="margin-top:4px">
-        <button id="b-music">&#9834; Play</button>
-        <button id="b-nexttrack">&#9197; Next</button>
+        <button id="b-music">Play music</button>
+        <button id="b-nexttrack">Next track</button>
       </div>
     </div>
     <hr>
-    <div class="row"><label>Focus</label><select id="focus"></select></div>
+    <div class="row"><label for="focus">Focus</label><select id="focus"></select></div>
     <div class="btnrow">
       <button id="b-reset">Realistic defaults</button>
-      <button id="b-ship" class="warn">Ship → Earth orbit</button>
-      <button id="b-board">Board (V)</button>
+      <button id="b-ship" class="warn">Return to Earth</button>
+      <button id="b-board">Board ship (V)</button>
+      <button id="editorToggle" aria-controls="editor" aria-expanded="false">Edit appearance</button>
     </div>
   </div></div>
 </div>
 
 <div id="help" class="panel closed">
-  <h1 id="helpHead">Helm Controls <span class="tgl" id="helpToggle">[+]</span></h1>
-  <div id="helpBody" class="fold"><div class="foldin"><table>
+  <h2><button id="helpHead" class="instrument" aria-controls="helpBody" aria-expanded="false">Controls<svg class="disclosure-mark" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button></h2>
+  <div id="helpBody" class="fold" hidden><div class="foldin"><table>
+    <tr><td>N</td><td>navigation and destinations</td></tr>
+    <tr><td>K</td><td>dock for repairs, launch or traverse Nadir</td></tr>
+    <tr><td>C</td><td>orbit camera around your ship</td></tr>
     <tr><td>W / S &nbsp;·&nbsp; &uarr; / &darr;</td><td>pitch</td></tr>
     <tr><td>A / D &nbsp;·&nbsp; &larr; / &rarr;</td><td>yaw</td></tr>
     <tr><td>Q / E</td><td>roll</td></tr>
-    <tr><td>Space (hold)</td><td>thrust — hits max speed (slider) in 10 s; release auto-brakes</td></tr>
-    <tr><td>X</td><td>coast on inertia / abort autopilot</td></tr>
-    <tr><td>J</td><td>jump: Andromeda @ 100 000 g</td></tr>
+    <tr><td>Space (hold)</td><td>thrust · release to brake. Local thrusters engage near a station or ship.</td></tr>
+    <tr><td>X</td><td>depart, coast or abort autopilot</td></tr>
+    <tr><td>J</td><td>jump to Andromeda at 100 000 g</td></tr>
     <tr><td>H</td><td>autopilot home to Earth</td></tr>
     <tr><td>F</td><td>focus ship</td></tr>
     <tr><td>M</td><td>music on / off</td></tr>
@@ -366,18 +142,18 @@
     <tr><td>&#8679; + 1 – 9, 0</td><td>beam ship into orbit there</td></tr>
     <tr><td>&#8679; + click label</td><td>beam ship to any station / body</td></tr>
     <tr><td>hold LMB (ship)</td><td>steer — nose follows the mouse directly</td></tr>
-    <tr><td>RMB drag &#8597; / wheel</td><td>ship view: camera height / distance · planets: LMB orbit & zoom</td></tr>
+    <tr><td>RMB drag &#8597; / wheel</td><td>ship camera height / distance · drag to orbit in inspection view</td></tr>
     <tr><td>V</td><td>board / leave the ship (interior)</td></tr>
-    <tr><td>aboard: W A S D · mouse</td><td>walk · look (LMB grabs the pointer)</td></tr>
-    <tr><td>aboard: E</td><td>climb the ladder · sit · stand up</td></tr>
+    <tr><td>aboard · W A S D</td><td>walk · look with the mouse or I J K L</td></tr>
+    <tr><td>aboard · E</td><td>sit · stand up (doors open automatically)</td></tr>
     <tr><td>Esc</td><td>back to the start screen (mode select)</td></tr>
-    <tr><td>R</td><td>cycle target lock (Battle Mode)</td></tr>
-    <tr><td>G (hold)</td><td>laser cannons — light-speed hitscan (Battle Mode)</td></tr>
-    <tr><td>T</td><td>photon torpedo — homing, 0.5c-rated (Battle Mode)</td></tr>
+    <tr><td>R</td><td>turn towards the next target (Battle Mode)</td></tr>
+    <tr><td>G (hold)</td><td>fire lasers · track targets inside the forward cone</td></tr>
+    <tr><td>T</td><td>homing torpedo · four seconds to reload</td></tr>
   </table></div></div>
 </div>
 
-<div id="hud" class="panel">
+<div id="hud">
   <div id="hudrow">
     <span><em>Warp</em><span class="w" id="h-warp">1×</span></span>
     <span><em>Speed</em><span class="v" id="h-speed">0 km/s</span></span>
@@ -391,19 +167,58 @@
   <div id="ap"><span id="ap-txt"></span><div class="bar"><i id="ap-bar"></i></div></div>
 </div>
 
-<div id="toast"></div>
-<div id="hint"></div>
 
+<section id="editor" class="panel" aria-labelledby="edTitle">
+  <header>
+    <h2 id="edTitle">Appearance</h2>
+    <button id="edClose" aria-label="Close appearance editor" aria-keyshortcuts="Escape"><svg class="command-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+  </header>
+  <div class="ed-row"><label for="edTarget">Object</label><select id="edTarget"></select></div>
+  <div id="edBody"></div>
+  <details><summary>Lighting and film</summary><div id="edGlobal"></div></details>
+  <details>
+    <summary>Export settings</summary>
+    <label class="sr-only" for="edReadout">Current material and lighting settings</label>
+    <textarea readonly id="edReadout"></textarea>
+    <button id="edCopy">Copy settings</button>
+    <span class="ed-hint" id="edStatus" role="status"></span>
+  </details>
+  <p class="ed-hint">Material edits last until you reload the game.</p>
+</section>
+  <dialog id="navigation" aria-labelledby="nav-name">
+    <div class="nav-header">
+      <h2 id="nav-name">Navigation</h2>
+      <button id="nav-close" aria-label="Close navigation"><svg class="command-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+    </div>
+    <div id="nav-tabs" role="group" aria-label="Destinations">
+      <button data-tab="station" aria-pressed="true">Stations</button>
+      <button data-tab="body" aria-pressed="false">Worlds</button>
+      <button data-tab="ship" aria-pressed="false">Ships</button>
+    </div>
+    <div id="routes" aria-label="Destinations in range"></div>
+    <footer>
+      <div id="logbook"></div>
+      <div class="btnrow">
+        <button id="nav-view">Inspect</button>
+        <button id="nav-go">Approach</button>
+      </div>
+    </footer>
+  </dialog>
+</section>
+<button id="leave" class="instrument" aria-keyshortcuts="V">Leave ship <kbd>V</kbd></button>
+<div id="hint" role="status"></div>
+<div id="toast" role="status"></div>
+</main>
 <script>
   window.addEventListener('error', e => { window.__lastErr = (e.message||'?') + ' @ ' + (e.filename||'') + ':' + (e.lineno||0); console.error('UNCAUGHT', window.__lastErr); });
   window.addEventListener('unhandledrejection', e => { window.__lastErr = 'rejection: ' + (e.reason && e.reason.stack || e.reason); console.error('UNCAUGHT', window.__lastErr); });
 </script>
 <script type="importmap">
 { "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/"
 } }
 </script>
-<script type="module" src="./js/main.js?v=104"></script>
+<script type="module" src="./js/main.js?v=116"></script>
 </body>
 </html>
